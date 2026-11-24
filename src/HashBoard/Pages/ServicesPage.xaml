@@ -1,0 +1,191 @@
+<UserControl x:Class="HashBoard.Pages.ServicesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="430" MinWidth="330"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- The list -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="30,24,18,30">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="+  New" VerticalAlignment="Center" Click="New_Click"/>
+                    <Button x:Name="PauseAllBtn" DockPanel.Dock="Right" Content="Pause all" Margin="0,0,8,0" VerticalAlignment="Center" Click="PauseAll_Click"
+                            ToolTip="Stop everything running now and start the same ones again later"/>
+                    <Button x:Name="MediaSetupBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Media setup" Margin="0,0,8,0" VerticalAlignment="Center" Click="MediaSetup_Click"
+                            ToolTip="Jellyfin, the firewall and Tailscale: check them and set them up for your TVs, phones and tablets"/>
+                    <TextBlock Style="{StaticResource H1}" Text="Services"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource MutedText}" Margin="0,3,0,18" TextWrapping="Wrap"
+                           Text="Your servers and background programs. They keep running if HashBoard is closed or updated, and it picks them back up when it reopens."/>
+                <Border x:Name="PausedBanner" BorderBrush="{StaticResource Warn}" BorderThickness="3,0,0,0" Background="{StaticResource Surface}"
+                        Padding="14,10" Margin="0,0,0,16" Visibility="Collapsed">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Resume now" VerticalAlignment="Center" Margin="10,0,0,0" Click="Resume_Click"/>
+                        <StackPanel>
+                            <TextBlock x:Name="PausedTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="PausedNames" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <TextBlock x:Name="Empty" Style="{StaticResource MutedText}" Text="No services yet. Press New to add one."/>
+
+                <ItemsControl x:Name="Groups" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,16">
+                                <DockPanel Margin="2,0,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Style="{StaticResource BtnGhost}" Content="Start all" Click="GroupStart_Click" Visibility="{Binding StartVisibility}"/>
+                                        <Button Style="{StaticResource BtnGhost}" Content="Stop all" Margin="6,0,0,0" Click="GroupStop_Click" Visibility="{Binding StopVisibility}"/>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource H2}" Text="{Binding Title}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <Border Style="{StaticResource Card}" Padding="0,2,0,2">
+                                    <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="Transparent" Padding="16,10,10,10" Cursor="Hand" MouseLeftButtonDown="Row_Click">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="20"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="3" CornerRadius="2" Background="{Binding Bar}" HorizontalAlignment="Left" Margin="-11,0,0,0"/>
+                                                        <Ellipse Width="10" Height="10" Fill="{Binding Dot}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Sub}" Style="{StaticResource MutedText}" Foreground="{Binding SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                            <Button Content="{Binding Action}" MinWidth="62" IsEnabled="{Binding ActionEnabled}" Click="RowAction_Click"/>
+                                                            <Button Style="{StaticResource BtnGhost}" Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="12" Padding="9,7" Margin="6,0,0,0"
+                                                                    ToolTip="Restart" Visibility="{Binding RestartVisibility}" Click="RowRestart_Click"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="ActionError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Right side: the selected service, or the editor -->
+        <Border Grid.Column="1" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="1,0,0,0">
+            <Grid>
+                <TextBlock x:Name="NoSelection" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="Pick a service to see what it is doing."/>
+
+                <DockPanel x:Name="Detail" Margin="24,24,24,20" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Top">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button x:Name="OpenBtn" Content="Open in browser" Click="Open_Click"/>
+                                <Button x:Name="ChromeBtn" Content="Open in Chrome" Margin="6,0,0,0" Click="OpenChrome_Click"/>
+                                <Button Style="{StaticResource BtnGhost}" Content="Edit" Margin="6,0,0,0" Click="Edit_Click"/>
+                                <Button Style="{StaticResource BtnGhost}" Content="Delete" Click="Delete_Click"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="DDot" Width="11" Height="11" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="DName" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="DState" Margin="0,9,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="DMeta" Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="DCommand" Style="{StaticResource MutedText}" FontFamily="Consolas" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+
+                        <DockPanel Margin="0,16,0,8">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Open log file" Click="OpenLog_Click"/>
+                            <Button x:Name="CopyBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Copy" Margin="0,0,6,0"
+                                    ToolTip="Copy what is shown (the state line and the log, or just the lines your search matched)" Click="Copy_Click"/>
+                            <CheckBox x:Name="FollowSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" Content="Follow" IsChecked="True" Margin="14,0,14,0"
+                                      ToolTip="On: the log keeps scrolling to the newest line. Off: it holds still so you can read." Click="Follow_Click"/>
+                            <Grid>
+                                <TextBox x:Name="SearchBox" TextChanged="Search_Changed"/>
+                                <TextBlock x:Name="SearchHint" Text="Search this log" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            </Grid>
+                        </DockPanel>
+                    </StackPanel>
+                    <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,8" IsUndoEnabled="False"/>
+                </DockPanel>
+
+                <ScrollViewer x:Name="Editor" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Visibility="Collapsed">
+                    <StackPanel Margin="24,24,24,24" MaxWidth="640" HorizontalAlignment="Left">
+                        <TextBlock x:Name="EdHeading" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="EdRunningNote" Style="{StaticResource MutedText}" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="This service is running. Changes take effect the next time it starts." Visibility="Collapsed"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="180"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Text="Name"/>
+                                <TextBox x:Name="EdName"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Style="{StaticResource Label}" Text="Group (optional)"/>
+                                <TextBox x:Name="EdGroup"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource Label}" Text="Command (exactly as you would type it in a console)"/>
+                        <TextBox x:Name="EdCommand" FontFamily="Consolas"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Run it in this folder (optional)"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Browse" Margin="8,0,0,0" Click="Browse_Click"/>
+                            <TextBox x:Name="EdFolder"/>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="Extra settings for it, one NAME=value per line (optional)"/>
+                        <TextBox x:Name="EdEnv" AcceptsReturn="True" FontFamily="Consolas" MinHeight="50"/>
+
+                        <TextBlock Style="{StaticResource Label}" Text="Health check address - answers when it is up (optional)"/>
+                        <TextBox x:Name="EdHealth"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Address for the Open in browser button (optional)"/>
+                        <TextBox x:Name="EdOpen"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Start after these services (names, separated by commas)"/>
+                        <TextBox x:Name="EdDepends"/>
+
+                        <CheckBox x:Name="SwAuto" Style="{StaticResource Switch}" Margin="0,18,0,0" Content="Start it when HashBoard first opens after you sign in to Windows"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <CheckBox x:Name="SwRestart" Style="{StaticResource Switch}" Content="If it crashes, restart it, at most"/>
+                            <TextBox x:Name="EdMaxRestarts" Width="46" TextAlignment="Center" Margin="10,0,8,0"/>
+                            <TextBlock Text="times in ten minutes" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <CheckBox x:Name="SwLock" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Ask before starting (you are asked here; an agent has to get your OK)"/>
+                        <CheckBox x:Name="SwTailnet" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Open its page from your phones over HTTPS (your tailnet only)"/>
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Tailscale puts HTTPS in front of it on the same port, so phones can install it as an app. The service itself must listen on 127.0.0.1 only. Never the open internet."/>
+
+                        <TextBlock Style="{StaticResource Label}" Text="Caution shown before it is stopped or restarted (optional)"/>
+                        <TextBox x:Name="EdCaution"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Command that shuts it down cleanly (optional - most things don't need one)"/>
+                        <TextBox x:Name="EdStopCmd" FontFamily="Consolas"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock Text="When stopping, give it" VerticalAlignment="Center"/>
+                            <TextBox x:Name="EdStopWait" Width="46" TextAlignment="Center" Margin="10,0,8,0"/>
+                            <TextBlock Text="seconds to close by itself before ending it" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock x:Name="EdError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                            <Button Style="{StaticResource BtnPrimary}" Content="Save" MinWidth="84" Click="Save_Click"/>
+                            <Button Content="Cancel" Margin="8,0,0,0" Click="Cancel_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>HashBoard</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm; @bottom-center { content: "HashBoard overview  ·  " counter(page); font: 8.5pt "Segoe UI", sans-serif; color: #8a94a6; } }
+  :root { --ink: #161b22; --muted: #5b6574; --line: #e1e5ea; --accent: #1f9d6b; --accent-soft: #e8f6ef; --panel: #f5f7f9; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; color: var(--ink); font: 10.2pt/1.48 "Segoe UI", system-ui, sans-serif; }
+  h1, h2, h3 { line-height: 1.2; margin: 0; }
+  h2 { font-size: 15pt; margin: 22px 0 8px; padding-top: 4px; }
+  h2 .n { color: var(--accent); margin-right: 8px; }
+  h2, .head { break-after: avoid; }
+  .keep { break-inside: avoid; }
+  h3 { font-size: 11.5pt; margin: 0 0 4px; }
+  p { margin: 0 0 8px; }
+  ul { margin: 0 0 8px; padding-left: 18px; } li { margin: 2px 0; }
+  code { font: 9pt Consolas, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .muted { color: var(--muted); }
+  .break { break-before: page; }
+
+  /* cover */
+  .cover { padding: 6px 0 14px; border-bottom: 2px solid var(--ink); margin-bottom: 14px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand .hash { font: 700 30pt Consolas, monospace; color: var(--accent); }
+  .brand h1 { font-size: 30pt; font-weight: 700; letter-spacing: -.5px; }
+  .tagline { font-size: 13pt; margin-top: 6px; }
+  .meta { font-size: 9pt; color: var(--muted); margin-top: 6px; }
+  .lead { font-size: 11pt; }
+  .questions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 6px; }
+  .q { background: var(--accent-soft); border-radius: 8px; padding: 9px 10px; }
+  .q b { display: block; font-size: 10.5pt; } .q span { font-size: 8.8pt; color: var(--muted); }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; break-inside: avoid; }
+  .box h3 { font-size: 10.5pt; }
+  .box ul { margin-bottom: 0; }
+
+  /* features */
+  .feature { break-inside: avoid; margin: 0 0 12px; }
+  .feature .head { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; margin-bottom: 4px; }
+  .feature .head .tag { font-size: 8pt; letter-spacing: .08em; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+  .shot { display: block; width: 86%; margin-left: auto !important; margin-right: auto !important; border: 1px solid #cfd5dc; border-radius: 6px; margin: 6px 0 3px; }
+  .cap { font-size: 8.5pt; color: var(--muted); text-align: center; }
+  .pair .shot { width: 100%; }
+  .pair { display: grid; grid-template-columns: 1.55fr 1fr; gap: 12px; align-items: start; }
+  .phones { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px auto 4px; width: 64%; }
+  .phones img { width: 100%; border: 1px solid #cfd5dc; border-radius: 14px; }
+
+  /* text beside the screenshot, so three features fit on a page */
+  .feature.side { display: grid; grid-template-columns: 0.95fr 1.2fr; column-gap: 16px; align-items: start; }
+  .feature.side > .head { grid-column: 1 / -1; }
+  .feature.side > ul, .feature.side > p { grid-column: 1; grid-row: 2 / span 2; font-size: 9.6pt; }
+  .feature.side > .shot { grid-column: 2; grid-row: 2; width: 100%; margin-top: 2px; }
+  .feature.side > .cap { grid-column: 2; grid-row: 3; }  table { width: 100%; border-collapse: collapse; font-size: 9.2pt; margin: 4px 0 8px; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { font-size: 8pt; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  .diagram { width: 100%; margin: 6px 0 4px; }
+  .note { font-size: 8.8pt; color: var(--muted); border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; margin: 10px 0; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand"><span class="hash">#</span><h1>HashBoard</h1></div>
+  <div class="tagline">A control room for a one-person software studio, on one Windows PC and in your pocket.</div>
+  <div class="meta">Overview of version 0.13.8 · November 2026 · All screenshots show made-up test data, not real projects or accounts</div>
+</section>
+
+<p class="lead">HashBoard is an always-on desktop app that sits on one PC and keeps track of everything that PC is doing for its
+owner: the servers and tools running on it, the AI coding agents working on different projects, the jobs that need the PC
+to stay awake, the API keys that are about to expire, and the small list of things that genuinely need a human at the
+keyboard. A matching dashboard on the owner's phone shows the same picture from anywhere, over a private network.</p>
+
+<div class="questions">
+  <div class="q"><b>What's running?</b><span>Servers, downloads and long jobs, and whether the PC will stay awake for them.</span></div>
+  <div class="q"><b>What needs me?</b><span>Approvals, checks and anything that needs you at the laptop.</span></div>
+  <div class="q"><b>What's each project doing?</b><span>Its next step, its agents, and whether one is waiting for an answer.</span></div>
+  <div class="q"><b>What's gone quiet?</b><span>Projects nobody has touched for a fortnight, before they're forgotten.</span></div>
+</div>
+
+<h2><span class="n">1</span>Why it exists</h2>
+<p>It was built for one person running several products at once, each driven by its own long-running AI coding agent
+(Claude Code), with a media server and download tools on the same machine. That way of working has some everyday problems:</p>
+<div class="cols">
+  <div class="box"><h3>The problems</h3><ul>
+    <li>Agent sessions are scattered across chats and folders, and it's easy to miss one that's waiting for an answer.</li>
+    <li>Projects drift: some get pushed to the back with nothing to remind you.</li>
+    <li>Long jobs fail when Windows decides the PC is idle and goes to sleep.</li>
+    <li>Servers were started by hand or with a fussy process manager, and nobody could see them from a phone.</li>
+    <li>API keys expire quietly and break things weeks later.</li>
+  </ul></div>
+  <div class="box"><h3>What HashBoard does about them</h3><ul>
+    <li>Finds each project's agent sessions and flags the ones waiting for you (only as much as you allow).</li>
+    <li>Gives every project a state and a next step, and calls out the ones that have gone quiet.</li>
+    <li>A "jiggler" keeps the PC awake for exactly as long as a job needs, and agents can ask for it.</li>
+    <li>Runs your servers as managed services with logs, health checks and restarts, from the PC or the phone.</li>
+    <li>Reminds you before keys are due, and keeps only the dates, never the keys.</li>
+  </ul></div>
+</div>
+
+<div class="keep"><h2><span class="n">2</span>How it works</h2>
+<svg class="diagram" viewBox="0 0 760 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif" font-size="12">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6574"/></marker></defs>
+  <rect x="250" y="20" width="260" height="170" rx="10" fill="#e8f6ef" stroke="#1f9d6b"/>
+  <text x="380" y="44" text-anchor="middle" font-size="14" font-weight="700" fill="#161b22"># HashBoard (on the PC)</text>
+  <text x="380" y="68" text-anchor="middle" fill="#161b22">Window and tray icon</text>
+  <text x="380" y="88" text-anchor="middle" fill="#161b22">Projects · checklist · jiggler · keys</text>
+  <text x="380" y="108" text-anchor="middle" fill="#161b22">Service manager · scheduler · notes</text>
+  <text x="380" y="128" text-anchor="middle" fill="#161b22">Phone server (this PC only)</text>
+  <rect x="290" y="146" width="180" height="30" rx="6" fill="#fff" stroke="#9bd7bd"/>
+  <text x="380" y="166" text-anchor="middle" fill="#5b6574">Data folder + encrypted backup</text>
+
+  <rect x="10" y="20" width="190" height="70" rx="10" fill="#f5f7f9" stroke="#cfd5dc"/>
+  <text x="105" y="46" text-anchor="middle" font-weight="700" fill="#161b22">AI coding agents</text>
+  <text x="105" y="66" text-anchor="middle" fill="#5b6574">one per project (Claude Code)</text>
+  <line x1="200" y1="55" x2="248" y2="55" stroke="#5b6574" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text x="224" y="47" text-anchor="middle" font-size="10" fill="#5b6574">hb</text>
+
+  <rect x="10" y="120" width="190" height="70" rx="10" fill="#f5f7f9" stroke="#cfd5dc"/>
+  <text x="105" y="146" text-anchor="middle" font-weight="700" fill="#161b22">Services</text>
+  <text x="105" y="166" text-anchor="middle" fill="#5b6574">dev servers · media · downloads</text>
+  <line x1="248" y1="155" x2="200" y2="155" stroke="#5b6574" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="224" y="147" text-anchor="middle" font-size="10" fill="#5b6574">runs</text>
+
+  <rect x="560" y="70" width="190" height="80" rx="14" fill="#f5f7f9" stroke="#cfd5dc"/>
+  <text x="655" y="98" text-anchor="middle" font-weight="700" fill="#161b22">Paired phone or tablet</text>
+  <text x="655" y="118" text-anchor="middle" fill="#5b6574">installed as an app</text>
+  <text x="655" y="136" text-anchor="middle" fill="#5b6574">from anywhere</text>
+  <line x1="512" y1="110" x2="558" y2="110" stroke="#5b6574" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text x="535" y="100" text-anchor="middle" font-size="10" fill="#5b6574">HTTPS</text>
+  <text x="535" y="128" text-anchor="middle" font-size="10" fill="#5b6574">private</text>
+  <text x="535" y="140" text-anchor="middle" font-size="10" fill="#5b6574">network</text>
+</svg></div>
+<div class="cols">
+  <div>
+    <h3>The desktop app</h3>
+    <p>A native Windows app (C# and WPF on .NET 10) with a sidebar of tools. It can start with Windows, lives in the tray, remembers
+    where its window was, and keeps everything in plain files in its own data folder, which is backed up into a single
+    encrypted file (with an optional second copy). It uses no third-party libraries at all.</p>
+    <h3>The <code>hb</code> command line</h3>
+    <p>A small companion program that talks to the running app over a local channel. It's how AI agents take part: they add
+    items to your checklist, file notes under a project, register their project, record API key dates, start or stop
+    services and keep the PC awake while they work. Anything that changes who can see what needs your explicit yes first.</p>
+  </div>
+  <div>
+    <h3>Services that outlive the window</h3>
+    <p>Servers and tools run as separate processes, so closing or updating HashBoard never stops them; it picks them back up
+    when it reopens. Updates install while everything keeps running, and the window comes back exactly as it was.</p>
+    <h3>The phone dashboard</h3>
+    <p>HashBoard serves a small web page to this PC only. Tailscale, a private network that only your own devices join,
+    makes it reachable from your phone over HTTPS, never from the open internet. A phone has to be paired first by scanning
+    a one-time QR code on the PC, and any paired phone can be removed at once.</p>
+    <h3>The HashBoard agent</h3>
+    <p>A Claude Code session set aside to listen for HashBoard. Press "Help me" on a checklist item and it writes you
+    step-by-step instructions; tap "Wake" on a project from your phone and it nudges that project's agent.</p>
+  </div>
+</div>
+
+<h2><span class="n">3</span>A tour of the features</h2>
+
+<div class="feature">
+  <div class="head"><h3>Home</h3><span class="tag">the situational dashboard</span></div>
+  <p>One page that answers the four questions: what needs you, which agents are waiting, what has gone quiet, whether the PC
+  is being kept awake, what's coming up on the schedule, which keys are due, and the state of every service.</p>
+  <img class="shot" style="width:100%" src="pdf-img/home.png">
+  <div class="cap">Home, with two checklist items, two agents waiting, a project quiet for 30 days and an overdue key.</div>
+</div>
+
+<div class="feature side">
+  <div class="head"><h3>For you</h3><span class="tag">only what needs a human</span></div>
+  <ul>
+    <li>A checklist of things only you can do at the laptop: approve something, plug something in, check a result with your own eyes.</li>
+    <li>Agents add items with <code>hb todo add</code>, each with a reason and short numbered steps, so you can read exactly what to do on your phone before you get back.</li>
+    <li>Filter by project or reason, select and copy any text, copy a whole item, or press "Help me" to have the HashBoard agent walk you through it.</li>
+  </ul>
+  <img class="shot" src="pdf-img/foryou-c.png">
+  <div class="cap">Two open items: one added by an agent with three steps, one added by hand.</div>
+</div>
+
+<div class="feature">
+  <div class="head"><h3>Projects and agent sessions</h3><span class="tag">what each project is doing</span></div>
+  <ul>
+    <li>Each project has a state (active, paused, shipped, idea), a next step, its folders, its services and its notes. One can be the "focus" project.</li>
+    <li>HashBoard finds the agent sessions started in a project's folders and shows which are waiting for your answer or your OK, but only as much as you allow (see below).</li>
+    <li>Projects with no activity for 14 days are flagged as "gone quiet". Files dragged onto a project are moved into its inbox folder, with an Undo.</li>
+  </ul>
+  <div class="pair">
+    <div><img class="shot" src="pdf-img/projects-c.png"><div class="cap">A project with its agent sessions tracked: one needs an answer, one is waiting.</div></div>
+    <div><img class="shot" src="pdf-img/access.png"><div class="cap">The choice offered for every new project. Nothing is the default.</div></div>
+  </div>
+</div>
+
+<div class="feature side">
+  <div class="head"><h3>Services</h3><span class="tag">your servers, managed</span></div>
+  <ul>
+    <li>Start, stop and restart servers and background tools, grouped by project, with a live log you can search and copy.</li>
+    <li>Health checks, start order ("start this after that"), automatic restart after a crash, start with HashBoard, and "Pause all" to free the PC for a while.</li>
+    <li>Safety catches: a service can be set to ask before starting, or carry a caution note ("someone may be watching a film") before it's stopped.</li>
+    <li>A service can publish its own web page to your phone over the private network, and report what it's doing (for example a download's progress).</li>
+  </ul>
+  <img class="shot" src="pdf-img/services-c.png">
+  <div class="cap">Services grouped by project; one crashed, one asks before starting; the selected one's log on the right.</div>
+</div>
+
+<div class="feature">
+  <div class="head"><h3>Jiggler and night mode</h3><span class="tag">keeping the PC awake on purpose</span></div>
+  <ul>
+    <li>Nudges the mouse so Windows never decides the PC is idle mid-job: for a set time or until a time of day, and it can stop the moment someone really uses the PC.</li>
+    <li>Agents attach to it while they work: the first one starts it and the last one to leave stops it, but a run you started yourself is never stopped by an agent.</li>
+    <li>Night mode covers the screens with a black "terminal" that types out a short story, so the desktop isn't on show while work carries on. You choose which screens it covers.</li>
+    <li>A "busy guard" keeps the PC awake while downloads are still writing, even with the jiggler off.</li>
+  </ul>
+  <div class="pair">
+    <div><img class="shot" src="pdf-img/jiggler-c.png"><div class="cap">Running, with 7 h 59 min to go.</div></div>
+    <div><img class="shot" src="pdf-img/night.png"><div class="cap">Night mode: the top corner of one covered screen.</div></div>
+  </div>
+</div>
+
+<div class="feature side">
+  <div class="head"><h3>Scheduler and keys</h3><span class="tag">reminders and expiry dates</span></div>
+  <ul>
+    <li>Reminders and timed actions, once or repeating (daily, weekly, monthly), such as starting the jiggler every night. Anything that came due while HashBoard was closed fires once when it next opens.</li>
+    <li>The Keys page tracks when each API key was last rotated, where it's used and when it's due, and reminds you in stages before and after. It stores the dates only, never the key. Agents can record their own keys' dates, and anything that looks like a real key is refused.</li>
+  </ul>
+  <img class="shot" src="pdf-img/keys-c.png">
+  <div class="cap">Keys: one overdue, one due soon, with where each is used so you know what to update.</div>
+</div>
+
+<div class="feature side">
+  <div class="head"><h3>Notes and voice notes</h3><span class="tag">building a reply while you listen</span></div>
+  <ul>
+    <li>Quick notes, filed under a project, saved as you type and included in the backup. "Copy all for this project" turns a set of notes into one reply to paste back to an agent.</li>
+    <li>Voice notes: press F9 in any app to dictate into the current note. Long recordings are transcribed in chunks while you keep talking, and it's designed not to pause whatever you're listening to. No audio is ever kept on disk.</li>
+  </ul>
+  <img class="shot" src="pdf-img/notes-c.png">
+  <div class="cap">Notes filtered by project, with voice notes switched on.</div>
+</div>
+
+<div class="feature">
+  <div class="head"><h3>The phone dashboard</h3><span class="tag">the same picture, from anywhere</span></div>
+  <ul>
+    <li><b>Running now:</b> downloads and other jobs with progress bars, speed and time left, and how they ended.</li>
+    <li><b>Jiggler:</b> start it, move its end time, switch night mode, stop it.</li>
+    <li><b>For you:</b> tap an item to read its reason and steps before you're back.</li>
+    <li><b>Projects:</b> state, next step, quiet warnings, and "Wake" to nudge a project's agent.</li>
+    <li><b>Services:</b> start, stop and restart them, and open their own pages.</li>
+  </ul>
+  <div class="phones">
+    <img src="pdf-img/phone-top.png">
+    <img src="pdf-img/phone-bottom.png">
+  </div>
+  <div class="cap">The phone dashboard, installed as an app (shown with made-up data).</div>
+</div>
+
+<div class="feature">
+  <div class="head"><h3>Settings, backup and add-ons</h3><span class="tag">app-wide things</span></div>
+  <ul>
+    <li>Choose which tools appear in the sidebar. A hidden tool keeps working, so agents can still use it.</li>
+    <li>Automatic encrypted backups of everything HashBoard keeps, to a folder of your choice and an optional second place, with a one-step restore. The data folder itself can be moved.</li>
+    <li>Pair and remove phones, and manage the optional built-in agent (its own API key, a monthly spending cap).</li>
+    <li>Add-ons ("modules") bring their own page and services, and can be removed and added back with their settings intact.</li>
+  </ul>
+</div>
+
+<div class="keep"><h2><span class="n">4</span>Privacy and safety by design</h2>
+<p>HashBoard sits close to private things: coding agents' conversations, API keys, the PC itself. It's built so the safe choice is the default.</p>
+<table>
+  <tr><th>Area</th><th>How it's handled</th></tr>
+  <tr><td>Agent chats</td><td>Three levels per project: <b>Nothing</b> (the default: only file names, sizes and dates), <b>Track</b> (each session's title and whether it's waiting for you), and <b>Let the dashboard agent read them</b>. Message text, prompts and tool results are never read below the top level. Lowering a level takes effect at once; raising it needs your explicit yes.</td></tr>
+  <tr><td>API keys</td><td>The Keys page holds dates and places only. The keys HashBoard itself uses (for its built-in agent and for voice notes) are encrypted with Windows' own protection and never shown again.</td></tr>
+  <tr><td>Network</td><td>Everything listens on the PC itself. The phone reaches it only over the private Tailscale network, on paired devices, never the open internet.</td></tr>
+  <tr><td>Agents</td><td>Agents can add, report and ask, but changes that affect who sees what, or that could disrupt someone (an "ask before starting" service, a caution note) need the owner's yes.</td></tr>
+  <tr><td>Your data</td><td>Plain files on your own PC, encrypted backups, removed checklist items kept in a trash folder, and no audio stored from voice notes.</td></tr>
+</table></div>
+
+<h2><span class="n">5</span>How it's built and checked</h2>
+<ul>
+  <li>Built in C# for Windows on .NET 10, as four parts: the core logic, the desktop app, the <code>hb</code> command line, and the tests. No third-party packages.</li>
+  <li>Every update runs 327 automated logic checks, and a screen check that drives the real window with made-up data through 133 more (pairing a phone, saving keys, running a fake download, and so on). It takes the screenshots in this document as it goes.</li>
+  <li>The update script builds into a staging folder first and swaps it in, so a failed build can't break the installed copy. Running services and the jiggler carry on through the update.</li>
+</ul>
+
+<h2><span class="n">6</span>What's next</h2>
+<ul>
+  <li><b>Catch-up agent:</b> a short "what changed" summary per project, written by a model, for projects that allow it, with token and spending caps.</li>
+  <li><b>Quick commands:</b> typed shortcuts like "timer 10 min" or "start the admin server", with the same rules as everything else.</li>
+  <li><b>A secure mode</b> for the jiggler that locks the PC while background jobs run.</li>
+  <li><b>Wider use:</b> support for other agent tools, an importer for existing process-manager setups, and a public build.</li>
+</ul>
+
+</body>
+</html>

@@ -1,0 +1,140 @@
+<UserControl x:Class="HashBoard.Pages.NotesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             KeyDown="Page_KeyDown">
+    <Grid Margin="30,24,30,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Style="{StaticResource H1}" Text="Notes"/>
+        <TextBlock Grid.Row="1" Style="{StaticResource MutedText}" Margin="0,3,0,16" TextWrapping="Wrap"
+                   Text="Type a note here, or speak one. It saves as you go, and it is kept in your backup. Ctrl+S saves straight away."/>
+
+        <!-- voice notes -->
+        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,14" Padding="16,12">
+            <StackPanel>
+                <DockPanel>
+                    <Button x:Name="VoiceSetupBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Voice settings" Click="VoiceSetup_Click"/>
+                    <CheckBox x:Name="VoiceSwitch" Style="{StaticResource Switch}" Content="Voice notes" VerticalAlignment="Center" Click="VoiceSwitch_Click"/>
+                    <TextBlock x:Name="VoiceStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="16,0,12,0" VerticalAlignment="Center"/>
+                </DockPanel>
+                <StackPanel x:Name="VoiceProblemPanel" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
+                    <Button Style="{StaticResource BtnPrimary}" Content="Retry" Click="VoiceRetry_Click"/>
+                    <Button Style="{StaticResource BtnGhost}" Content="Discard that part" Margin="8,0,0,0" Click="VoiceDiscard_Click"
+                            ToolTip="Its audio is dropped for good; the rest carry on"/>
+                </StackPanel>
+                <Grid x:Name="VoiceSetup" Margin="0,14,0,0" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Style="{StaticResource Label}" Text="Service" VerticalAlignment="Center"/>
+                    <TextBox x:Name="VoiceUrlBox" Grid.Column="1"/>
+                    <Button Grid.Column="2" Content="Save" Margin="8,0,0,0" HorizontalAlignment="Left" Click="VoiceUrl_Click"/>
+
+                    <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Key" VerticalAlignment="Center" Margin="0,10,0,0"/>
+                    <PasswordBox x:Name="VoiceKeyBox" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" Padding="8,6" FontSize="13"
+                                 Background="{StaticResource Field}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Border}"
+                                 CaretBrush="{StaticResource Text}" SelectionBrush="{StaticResource Accent}" VerticalContentAlignment="Center"/>
+                    <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="Save key" Margin="8,0,0,0" Click="VoiceKeySave_Click"/>
+                        <Button x:Name="VoiceCheckBtn" Style="{StaticResource BtnGhost}" Content="Check key" Margin="8,0,0,0" Click="VoiceKeyCheck_Click"/>
+                        <Button x:Name="VoiceForgetBtn" Style="{StaticResource BtnGhost}" Content="Forget key" Margin="8,0,0,0" Click="VoiceKeyForget_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="VoiceKeyText" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                    <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="Microphone" Margin="0,12,0,0"/>
+                    <WrapPanel x:Name="VoiceMicPanel" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,10,0,0"/>
+
+                    <TextBlock Grid.Row="4" Style="{StaticResource Label}" Text="Hotkey" VerticalAlignment="Center" Margin="0,10,0,0"/>
+                    <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,10,0,0">
+                        <TextBox x:Name="VoiceHotkeyBox" Width="170"/>
+                        <Button Content="Use" Margin="8,0,0,0" Click="VoiceHotkey_Click"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="5" Style="{StaticResource Label}" Text="Spelling hints" VerticalAlignment="Center" Margin="0,10,0,0"/>
+                    <TextBox x:Name="VoiceHintsBox" Grid.Row="5" Grid.Column="1" Margin="0,10,0,0"
+                             ToolTip="Names the service should spell right, separated by commas. Leave blank to use your project names."/>
+                    <Button Grid.Row="5" Grid.Column="2" Content="Save" Margin="8,10,0,0" HorizontalAlignment="Left" Click="VoiceHints_Click"/>
+
+                    <TextBlock Grid.Row="6" Grid.ColumnSpan="3" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,12,0,0"
+                               Text="Your voice is cut into parts at pauses and each part is sent to your transcription service as you talk. The audio stays in memory only: it is never saved to disk, and each part is dropped once its text is in the note. The key is kept encrypted on this PC and is never shown or given to agents. Recording opens the microphone the ordinary way, so sound you are listening to keeps playing."/>
+                    <TextBlock x:Name="VoiceSetupError" Grid.Row="7" Grid.ColumnSpan="3" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- the list -->
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top">
+                    <Button DockPanel.Dock="Right" Content="New note" Margin="8,0,0,0" Click="New_Click"/>
+                    <TextBox x:Name="SearchBox" TextChanged="Search_Changed"/>
+                </DockPanel>
+                <WrapPanel x:Name="FilterPanel" DockPanel.Dock="Top" Margin="0,10,0,0"/>
+                <TextBlock x:Name="CountText" DockPanel.Dock="Bottom" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+                <ListBox x:Name="NoteList" Margin="0,10,0,0" BorderThickness="0" Background="Transparent"
+                         SelectionChanged="NoteList_SelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="4,8,4,8">
+                                <TextBlock Text="{Binding Heading}" Foreground="{StaticResource Text}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" FontSize="11.5"/>
+                                <TextBlock Text="{Binding Preview}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!-- the editor -->
+            <Border x:Name="Editor" Grid.Column="1" Style="{StaticResource Card}" Margin="16,0,0,0" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBox x:Name="TitleBox" Grid.Row="0" FontSize="16" FontWeight="SemiBold" TextChanged="Edited"/>
+                    <StackPanel Grid.Row="1">
+                        <WrapPanel x:Name="ProjectPanel" Margin="0,10,0,0"/>
+                        <TextBlock x:Name="StatusText" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <TextBox x:Name="BodyBox" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" TextChanged="Edited"/>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button x:Name="RecordBtn" Style="{StaticResource BtnPrimary}" Content="Record" Margin="0,0,8,0" Click="Record_Click"/>
+                        <Button Content="Copy" Click="Copy_Click"/>
+                        <Button x:Name="CopyAllBtn" Content="Copy all for this project" Margin="8,0,0,0" Click="CopyAll_Click"
+                                ToolTip="Every note for this note's project, oldest first, ready to paste into its agent"/>
+                        <Button Style="{StaticResource BtnDanger}" Content="Delete" Margin="8,0,0,0" Click="Delete_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <TextBlock x:Name="Empty" Grid.Column="1" Style="{StaticResource MutedText}" Margin="16,0,0,0"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Text="Pick a note on the left, or start a new one."/>
+        </Grid>
+    </Grid>
+</UserControl>

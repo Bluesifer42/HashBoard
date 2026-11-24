@@ -1,0 +1,73 @@
+<UserControl x:Class="HashBoard.Pages.ForYouPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="30,24,30,30" MaxWidth="900" HorizontalAlignment="Left">
+            <TextBlock Style="{StaticResource H1}" Text="For you"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,3,0,18" TextWrapping="Wrap"
+                       Text="Things only you can do at the laptop: an approval, plugging something in, checking a result with your own eyes. Agents add to this list with hb todo add, and you can too."/>
+
+            <!-- adding an item: closed until you open it -->
+            <Button x:Name="AddToggle" Style="{StaticResource BtnGhost}" HorizontalAlignment="Left" Content="+  Add an item" Click="AddToggle_Click"/>
+            <Border x:Name="AddCard" Style="{StaticResource Card}" Margin="0,10,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Add" Margin="8,0,0,0" Click="Add_Click"/>
+                        <Grid>
+                            <TextBox x:Name="AddBox" KeyDown="AddBox_KeyDown" TextChanged="AddBox_Changed"/>
+                            <TextBlock x:Name="AddHint" Text="Something you need to do at the laptop..." Style="{StaticResource MutedText}"
+                                       Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                    </DockPanel>
+                    <TextBlock Text="NEW ITEM  ·  WHY IT NEEDS YOU" Style="{StaticResource H2}" Margin="0,14,0,6"/>
+                    <WrapPanel x:Name="WhyPanel"/>
+                    <TextBlock Text="NEW ITEM  ·  PROJECT" Style="{StaticResource H2}" Margin="0,8,0,6"/>
+                    <WrapPanel x:Name="ProjectPanel"/>
+                    <TextBlock x:Name="AddError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <DockPanel Margin="0,22,0,8">
+                <CheckBox x:Name="ShowDone" DockPanel.Dock="Right" Style="{StaticResource Switch}" Content="Show done" Click="ShowDone_Click"/>
+                <TextBlock x:Name="CountText" Style="{StaticResource H2}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <!-- filters for the list below (the chips in the box above only set up a new item) -->
+            <WrapPanel x:Name="FilterProjects" Margin="0,0,0,2"/>
+            <WrapPanel x:Name="FilterWhy" Margin="0,0,0,10"/>
+            <TextBlock x:Name="HelpStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+            <TextBlock x:Name="Empty" Style="{StaticResource MutedText}" Text="Nothing is waiting for you." Margin="0,6,0,0"/>
+            <ItemsControl x:Name="List" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="8"
+                                Padding="14,10" Margin="0,0,0,8" Opacity="{Binding Fade}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Done, Mode=OneWay}" VerticalAlignment="Center"
+                                          ToolTip="Done" Click="Done_Click"/>
+                                <!-- read-only text boxes, so any part can be selected and copied -->
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    <TextBox Style="{StaticResource Selectable}" Text="{Binding Sub, Mode=OneWay}" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,2,0,0"/>
+                                    <TextBox Style="{StaticResource Selectable}" Text="{Binding Steps, Mode=OneWay}" Margin="0,6,0,0" Visibility="{Binding StepsShown}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Button Style="{StaticResource BtnGhost}" Content="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0"
+                                            ToolTip="Copy the whole item: what to do, why, project, who added it, and its steps" Click="Copy_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="Help me" Visibility="{Binding HelpShown}" Click="Help_Click"
+                                            ToolTip="Ask the HashBoard agent to walk you through it (steps in its chat, and saved on this item)"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                            ToolTip="Remove (kept in the todos\trash folder)" Click="Delete_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

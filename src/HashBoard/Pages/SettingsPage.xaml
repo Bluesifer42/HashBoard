@@ -1,0 +1,190 @@
+<UserControl x:Class="HashBoard.Pages.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="30,24,30,30" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Style="{StaticResource H1}" Text="Settings"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,3,0,20" Text="Changes are saved as you make them."/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="RUNNING"/>
+                    <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Start HashBoard when Windows starts (hidden in the tray)" Click="Autostart_Click"/>
+                    <CheckBox x:Name="CloseToTraySwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Closing the window keeps HashBoard running in the tray" Click="Setting_Click"/>
+                    <CheckBox x:Name="StartMinSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Always open hidden in the tray" Click="Setting_Click"/>
+                    <TextBlock x:Name="RunError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="TOOLS IN THE SIDEBAR"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Show only the tools you use. Hiding a tool only hides its page: it keeps working, and agents can still use it. Each tool's own settings are on its page. Home and Settings are always shown."/>
+                    <CheckBox x:Name="ToolForYou" Tag="foryou" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="For you" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolProjects" Tag="projects" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Projects" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolServices" Tag="services" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Services" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolJiggler" Tag="jiggler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Jiggler" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolScheduler" Tag="scheduler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Scheduler" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolKeys" Tag="keys" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Keys" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolNotes" Tag="notes" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Notes" Click="Tool_Click"/>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="ModulesCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="MODULES"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Extras that aren't part of HashBoard itself. Adding one brings its services (on the Services page) and its page in the sidebar. Removing it stops its services and puts them away with their settings; adding it again brings them back. Its own files are never touched."/>
+                    <StackPanel x:Name="ModulesPanel"/>
+                    <TextBlock x:Name="ModulesError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="AgentCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="BUILT-IN AGENT"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="The Claude account the built-in agent uses (catch-up summaries, as they are built). It only ever reads agent chats of projects set to &quot;Let the dashboard agent read them&quot;, and it stops for the month when it reaches your cap."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <TextBlock x:Name="AgentListenText" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="480"/>
+                        <Button x:Name="AgentOpenBtn" Style="{StaticResource BtnGhost}" Content="Open HashBoard agent" Margin="12,0,0,0" Click="AgentOpen_Click"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="The HashBoard agent is a Claude Code session in the Claude app. It takes HashBoard's requests (wake a project's agent, Help me on a checklist item) through &quot;hb agent wait&quot;, using your Claude plan, not this key. The API key below is only for calls HashBoard makes itself."/>
+                    <CheckBox x:Name="AgentSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Let the built-in agent make calls" Click="AgentSwitch_Click"/>
+                    <TextBlock x:Name="AgentStatus" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <TextBlock x:Name="AgentSpend" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+                    <TextBlock Style="{StaticResource Label}" Text="API key (from your Anthropic console)" Margin="0,14,0,0"/>
+                    <PasswordBox x:Name="AgentKeyBox" Margin="0,4,0,0" Padding="8,6" FontSize="13"
+                                 Background="{StaticResource Field}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Border}"
+                                 CaretBrush="{StaticResource Text}" SelectionBrush="{StaticResource Accent}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock Text="Expires on" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="AgentExpiresBox" Width="120" ToolTip="dd/mm/yyyy, as set at Anthropic. Leave empty if it doesn't expire."/>
+                        <Button Content="Save key" Margin="8,0,0,0" Click="AgentKeySave_Click"/>
+                        <Button x:Name="AgentCheckBtn" Style="{StaticResource BtnGhost}" Content="Check key" Margin="8,0,0,0" Click="AgentKeyCheck_Click"/>
+                        <Button x:Name="AgentForgetBtn" Style="{StaticResource BtnGhost}" Content="Forget key" Margin="8,0,0,0" Click="AgentKeyForget_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="AgentKeyText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                    <TextBlock Style="{StaticResource Label}" Text="Model" Margin="0,14,0,0"/>
+                    <WrapPanel x:Name="AgentModelChips" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="AgentModelText" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Label}" Text="How hard it thinks" Margin="0,12,0,0"/>
+                    <WrapPanel x:Name="AgentEffortChips" Margin="0,4,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <TextBlock Text="Monthly cap  $" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBox x:Name="AgentCapBox" Width="80"/>
+                        <Button Content="Save cap" Margin="8,0,0,0" Click="AgentCap_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="AgentError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="PHONE"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Your own dashboard on your phone: start, stop or restart services, start the jiggler or change when it stops, and see what is waiting for you. Only over your private Tailscale network, never the open internet, and only on phones you pair here."/>
+                    <CheckBox x:Name="PhoneSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Phone dashboard" Click="Phone_Click"/>
+                    <TextBlock x:Name="PhoneStatus" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="TailnetStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <WrapPanel x:Name="PhoneButtons" Margin="0,10,0,0">
+                        <Button x:Name="ServeOnBtn" Content="Make it reachable on your tailnet..." Margin="0,0,8,8" Click="ServeOn_Click"/>
+                        <Button x:Name="ServeOffBtn" Style="{StaticResource BtnGhost}" Content="Stop tailnet access" Margin="0,0,8,8" Click="ServeOff_Click"/>
+                        <Button x:Name="PairBtn" Style="{StaticResource BtnPrimary}" Content="Pair a phone" Margin="0,0,8,8" Click="Pair_Click"/>
+                        <Button x:Name="CancelCodesBtn" Style="{StaticResource BtnGhost}" Content="Cancel pairing codes" Margin="0,0,8,8" Click="CancelCodes_Click" Visibility="Collapsed"/>
+                    </WrapPanel>
+                    <Border x:Name="PairPanel" Background="#FFFFFF" CornerRadius="8" Padding="10" HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,6,0,0">
+                        <Image x:Name="PairQr" Width="232" Height="232" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                    </Border>
+                    <TextBlock x:Name="PairText" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+                    <TextBlock Text="Paired phones" Margin="0,16,0,4"/>
+                    <StackPanel x:Name="PhoneList"/>
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,12,0,0"
+                               Text="On the phone: 1. Install Tailscale and sign in with the same account as this PC. 2. Press Pair a phone here and scan the code with the camera. 3. In the browser's menu, choose Add to Home screen (or Install app) to keep it as an app."/>
+                    <TextBlock x:Name="PhoneError" Style="{StaticResource Error}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="BACKUP"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,12,0,0" TextWrapping="Wrap"
+                               Text="Everything HashBoard keeps (services, schedules, key dates, notes, jiggler settings and night scripts) goes into one encrypted .jwick file. Your passphrase is the only key. Without it nobody can open the file, including me."/>
+
+                    <TextBlock Text="Save the backup in this folder" Margin="0,16,0,4"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse..." Margin="8,0,0,0" Click="BackupBrowse_Click"/>
+                        <TextBox x:Name="BackupFolderBox" LostFocus="BackupFolder_LostFocus"/>
+                    </DockPanel>
+                    <TextBlock Text="Also keep a second copy in (optional: an external drive, or a folder your cloud app syncs)" Margin="0,14,0,4" TextWrapping="Wrap"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse..." Margin="8,0,0,0" Click="SecondBrowse_Click"/>
+                        <TextBox x:Name="SecondBackupBox" LostFocus="SecondBackupFolder_LostFocus"/>
+                    </DockPanel>
+                    <CheckBox x:Name="AutoBackupSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Keep it up to date automatically when something changes (checked every 10 minutes)" Click="AutoBackup_Click"/>
+
+                    <TextBlock x:Name="BackupStatus" Margin="0,14,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="BackupError" Style="{StaticResource Error}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button x:Name="BackupNowBtn" Content="Back up now" Click="BackupNow_Click"/>
+                        <Button Style="{StaticResource BtnGhost}" Content="Set or change passphrase" Margin="8,0,0,0" Click="Passphrase_Click"/>
+                        <Button Style="{StaticResource BtnGhost}" Content="Open .jwick files with HashBoard" Margin="8,0,0,0" Click="Associate_Click"/>
+                    </WrapPanel>
+
+                    <StackPanel x:Name="PassPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                        <TextBlock Style="{StaticResource Label}" Text="New passphrase (at least 12 characters)"/>
+                        <PasswordBox x:Name="PassBox" Margin="0,4,0,0"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Type it again" Margin="0,10,0,0"/>
+                        <PasswordBox x:Name="PassBox2" Margin="0,4,0,0"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                   Text="Keep it somewhere other than this PC, such as a password manager. Changing it does not re-lock older copies: they still need the passphrase they were made with."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="Save passphrase" Click="SavePassphrase_Click"/>
+                            <Button Style="{StaticResource BtnGhost}" Content="Cancel" Margin="8,0,0,0" Click="CancelPassphrase_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource H2}" Margin="0,26,0,0" Text="RESTORE"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Restoring replaces your current settings, services, schedules, key dates and notes. The current ones are copied to a before-restore folder first. HashBoard then closes and opens again. Running services keep running."/>
+                    <Button Content="Restore from a .jwick file..." HorizontalAlignment="Left" Margin="0,12,0,0" Click="RestorePick_Click"/>
+
+                    <StackPanel x:Name="RestorePanel" Visibility="Collapsed" Margin="0,14,0,0">
+                        <TextBlock x:Name="RestoreFileText" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Passphrase for this file" Margin="0,10,0,0"/>
+                        <PasswordBox x:Name="RestorePass" Margin="0,4,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="Check the file" Click="RestoreCheck_Click"/>
+                            <Button Style="{StaticResource BtnGhost}" Content="Close" Margin="8,0,0,0" Click="RestoreClose_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="RestoreSummary" Margin="0,12,0,0" TextWrapping="Wrap" FontFamily="Consolas"/>
+                        <CheckBox x:Name="RememberPass" Style="{StaticResource Switch}" Margin="0,12,0,0" IsChecked="True" Visibility="Collapsed"
+                                  Content="Remember this passphrase on this PC, so automatic backups can run"/>
+                        <Button x:Name="RestoreGoBtn" Style="{StaticResource BtnDanger}" Content="Restore and restart HashBoard" HorizontalAlignment="Left" Margin="0,12,0,0" Visibility="Collapsed" Click="RestoreGo_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="RestoreError" Style="{StaticResource Error}" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="ABOUT"/>
+                    <TextBlock x:Name="VersionText" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,4" Text="Your data is kept in:"/>
+                    <TextBox x:Name="DataBox" IsReadOnly="True"/>
+                    <TextBlock x:Name="DataError" Style="{StaticResource Error}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="Open data folder" Click="OpenData_Click"/>
+                        <Button Content="Move data to another folder..." Margin="8,0,0,0" Click="MoveData_Click"/>
+                        <Button Style="{StaticResource BtnDanger}" Content="Quit HashBoard" Margin="8,0,0,0" Click="Quit_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

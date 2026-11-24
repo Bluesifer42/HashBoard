@@ -1,0 +1,70 @@
+<Window x:Class="HashBoard.Pages.MediaSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Media server setup" Width="780" Height="820"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Border x:Name="Root" Background="{StaticResource Bg}" BorderBrush="{StaticResource Accent}" BorderThickness="1"
+            MouseLeftButtonDown="Root_MouseDown">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="24,16,16,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Close" Click="Close_Click"/>
+                <Button x:Name="RecheckBtn" DockPanel.Dock="Right" Content="Check again" Margin="0,0,8,0" Click="Recheck_Click"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="#" FontFamily="Consolas" FontWeight="Bold" FontSize="18" Foreground="{StaticResource Accent}" VerticalAlignment="Center"/>
+                    <TextBlock Text="HashBoard" Margin="9,0,0,0" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel Margin="24,12,24,24">
+                    <TextBlock Style="{StaticResource H1}" Text="Media server setup"/>
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,16"
+                               Text="Jellyfin for your TVs, phones and tablets: at home over your own network, and anywhere over Tailscale, your private network. Nothing is opened to the internet. HashBoard checks each part and fixes what it can; the firewall parts need your OK in one Windows prompt."/>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock x:Name="CheckedText" DockPanel.Dock="Right" Style="{StaticResource MutedText}"/>
+                                <TextBlock Style="{StaticResource H2}" Text="CHECKS"/>
+                            </DockPanel>
+                            <StackPanel x:Name="ChecksPanel" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="ActionError" Style="{StaticResource Error}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,10,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="AdminCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Text="NEEDS YOUR OK: ONE WINDOWS PROMPT"/>
+                            <StackPanel x:Name="AdminOptions"/>
+                            <StackPanel x:Name="AdminList" Margin="0,6,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <Button x:Name="AdminBtn" Style="{StaticResource BtnPrimary}" Content="Do these (Windows asks once)" Click="Admin_Click"/>
+                                <Button x:Name="ScriptBtn" Style="{StaticResource BtnGhost}" Content="Show the commands" Margin="8,0,0,0" Click="Script_Click"/>
+                            </StackPanel>
+                            <TextBox x:Name="ScriptBox" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
+                                     MaxHeight="240" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0"/>
+                            <TextBlock x:Name="AdminResult" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="PhonesCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <DockPanel>
+                            <StackPanel x:Name="QrPanel" DockPanel.Dock="Right" Margin="18,0,0,0" Width="164">
+                                <Border Background="White" Padding="7" HorizontalAlignment="Center">
+                                    <Image x:Name="QrImg" Width="150" Height="150" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                </Border>
+                                <TextBlock x:Name="QrText" Style="{StaticResource MutedText}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="PHONES, TABLETS AND TVS"/>
+                                <StackPanel x:Name="PhonesPanel"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

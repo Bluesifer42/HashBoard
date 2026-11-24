@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Windows Forms is referenced only for the tray icon (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>HashBoard</AssemblyName>
+    <RootNamespace>HashBoard</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationIcon Condition="Exists('Assets\hashboard.ico')">Assets\hashboard.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The owner's artwork (art\hashboard-icon.png), made into the sizes the window, the program file and the phone app use. -->
+    <EmbeddedResource Include="Assets\app-*.png" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\hashboard.ico" LogicalName="hashboard.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <ProjectReference Include="..\HashBoard.Core\HashBoard.Core.csproj" />
+  </ItemGroup>
+</Project>

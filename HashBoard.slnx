@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HashBoard.Core/HashBoard.Core.csproj" />
+    <Project Path="src/HashBoard/HashBoard.csproj" />
+    <Project Path="src/hb/hb.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HashBoard.Tests/HashBoard.Tests.csproj" />
+  </Folder>
+</Solution>
