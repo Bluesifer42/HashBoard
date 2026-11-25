@@ -34,11 +34,17 @@ public sealed class WatchingService
     public event Action? Changed;
     JellyfinSettings Cfg => _host.Settings.Jellyfin;
     public bool HasKey => File.Exists(KeyPath);
-    /// <summary>Screen check: answers here instead of asking Jellyfin.</summary>
-    public Func<string, Task<(int Code, string Body)>>? FakeAsk { get; set; }
+    /// <summary>Screen check: answers here (path and query, key) instead of asking Jellyfin.</summary>
+    public Func<string, string, Task<(int Code, string Body)>>? FakeAsk { get; set; }
 
     public void Start()
     {
+        // 0.15.0 put "Services > Media setup" in the key's note; the key lives on the Media page now.
+        if (_host.Scheduler.Keys.FirstOrDefault(k => k.Name == KeyName) is { } old && old.Notes.Contains("(Services > Media setup)"))
+        {
+            old.Notes = old.Notes.Replace("(Services > Media setup)", "(the Media page)");
+            _host.Scheduler.SaveKeys();
+        }
         _timer.Start();
         _ = RefreshAsync();
     }
@@ -74,39 +80,58 @@ public sealed class WatchingService
             return new JellyfinNow(true, Array.Empty<JellyfinStream>(), "Jellyfin isn't running", DateTime.Now);
         if (!ServiceRules.IsUp(rt.State)) return JellyfinNow.Unknown with { Why = "Jellyfin is starting or stopping" };
         if (Cfg.KeyRejected) return JellyfinNow.Unknown with { Why = "Jellyfin turned the saved key down" };
-        var key = ReadKey();
-        if (key == null) return JellyfinNow.Unknown with { Why = "no Jellyfin API key is saved" };
+        if (!HasKey) return JellyfinNow.Unknown with { Why = "no Jellyfin API key is saved" };
 
-        var url = JellyfinWatch.SessionsUrl(ServiceRules.Port(rt.Def));
+        var (code, body) = await GetAsync($"/Sessions?activeWithinSeconds={JellyfinWatch.ActiveSeconds}");
+        if (code == 0) return JellyfinNow.Unknown with { Why = body };
+        if (code is 401 or 403) return JellyfinNow.Unknown with { Why = "Jellyfin turned the saved key down" };
+        if (code != 200) return JellyfinNow.Unknown with { Why = $"Jellyfin answered {code}" };
+        try { return new JellyfinNow(true, JellyfinWatch.ParseSessions(body), "", DateTime.Now); }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { return JellyfinNow.Unknown with { Why = "Jellyfin's answer couldn't be read" }; }
+    }
+
+    /// <summary>
+    /// Reads something from Jellyfin on this PC with the saved key (GET only; it never changes anything there).
+    /// Code 0 = not asked or no answer, with the reason as the body. A 401/403 marks the key as turned down, once.
+    /// </summary>
+    public async Task<(int Code, string Body)> GetAsync(string pathAndQuery)
+    {
+        var rt = MediaSetupService.JellyfinService(_host);
+        if (rt == null) return (0, "HashBoard doesn't run Jellyfin");
+        if (!ServiceRules.IsUp(rt.State)) return (0, "Jellyfin isn't running");
+        if (Cfg.KeyRejected) return (0, "Jellyfin turned the saved key down");
+        var key = ReadKey();
+        if (key == null) return (0, "no Jellyfin API key is saved");
         int code; string body;
-        if (FakeAsk != null) (code, body) = await FakeAsk(key);
+        if (FakeAsk != null) (code, body) = await FakeAsk(pathAndQuery, key);
         else
         {
+            int port = ServiceRules.Port(rt.Def);
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{(port > 0 ? port : 8096)}{pathAndQuery}");
                 req.Headers.TryAddWithoutValidation("Authorization", JellyfinWatch.AuthHeader(key));
                 using var res = await _http.SendAsync(req);
                 code = (int)res.StatusCode;
                 body = code == 200 ? await res.Content.ReadAsStringAsync() : "";
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                return JellyfinNow.Unknown with { Why = "Jellyfin didn't answer" };
-            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (0, "Jellyfin didn't answer"); }
         }
-        if (code is 401 or 403)
+        if (code is 401 or 403 && !Cfg.KeyRejected)
         {
             Cfg.KeyRejected = true;
             _host.SaveSettings();
             _host.Notifier.Add("media", "Jellyfin turned HashBoard's key down",
-                "HashBoard can't see who is watching until you make a new API key in Jellyfin and save it (Services > Media setup).", toast: false);
-            return JellyfinNow.Unknown with { Why = "Jellyfin turned the saved key down" };
+                "HashBoard can't see who is watching until you make a new API key in Jellyfin and save it (the Media page).", toast: false);
+            Changed?.Invoke();
         }
-        if (code != 200) return JellyfinNow.Unknown with { Why = $"Jellyfin answered {code}" };
-        try { return new JellyfinNow(true, JellyfinWatch.ParseSessions(body), "", DateTime.Now); }
-        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { return JellyfinNow.Unknown with { Why = "Jellyfin's answer couldn't be read" }; }
+        return (code, body);
     }
+
+    /// <summary>Where to make a key in Jellyfin (its API keys page).</summary>
+    public string KeysPageUrl => $"http://localhost:{JellyfinPort}/web/#/dashboard/keys";
+    public string HomeUrl => $"http://localhost:{JellyfinPort}";
+    public int JellyfinPort => MediaSetupService.JellyfinService(_host) is { } rt && ServiceRules.Port(rt.Def) is > 0 and var p ? p : 8096;
 
     void Set(JellyfinNow now)
     {
@@ -184,7 +209,7 @@ public sealed class WatchingService
                 Name = KeyName, Provider = "Jellyfin (this PC)", UsedIn = "HashBoard: who's watching, Running now on the phone",
                 RotateEveryDays = 365, WarnDays = 14,
                 Notes = "Jellyfin's keys don't expire; this is a yearly reminder to replace it. Make a new one in Jellyfin (Dashboard > API Keys), "
-                      + "save it in HashBoard (Services > Media setup), then delete the old one in Jellyfin. Remove this entry if you'd rather not be reminded.",
+                      + "save it in HashBoard (the Media page), then delete the old one in Jellyfin. Remove this entry if you'd rather not be reminded.",
             });
         }
         else KeyMath.MarkRotated(k, DateTime.Today);

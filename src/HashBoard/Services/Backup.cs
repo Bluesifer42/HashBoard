@@ -142,8 +142,8 @@ public sealed class BackupService
                 var primary = (cfg.Folder ?? "").Trim();
                 if (primary.Length == 0) throw new BackupException("Choose a folder to save the backup into first.");
                 var pass = LoadPassphrase() ?? throw new BackupException(Passphrase == PassphraseStatus.Unreadable
-                    ? "The passphrase saved on this PC can't be read (this happens after a Windows reinstall). Set it again in Settings."
-                    : "Set a passphrase in Settings first.");
+                    ? "The passphrase saved on this PC can't be read (this happens after a Windows reinstall). Set it again: Settings > Backup > the green \"Set a passphrase\" button."
+                    : "No passphrase yet: Settings > Backup > the green \"Set a passphrase\" button.");
 
                 var files = CollectKept();
                 var file = JwickFile.Seal(BackupArchive.Build(files, AppHost.Version, DateTime.UtcNow), pass);

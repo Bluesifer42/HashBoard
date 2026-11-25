@@ -103,7 +103,6 @@ public partial class ServicesPage : UserControl, IPage
         RefreshDetail(now);
     }
 
-    void MediaSetup_Click(object sender, RoutedEventArgs e) => MediaSetupWindow.Open(Window.GetWindow(this));
 
     async void PauseAll_Click(object sender, RoutedEventArgs e)
     {

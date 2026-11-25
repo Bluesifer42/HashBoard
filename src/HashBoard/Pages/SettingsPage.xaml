@@ -24,6 +24,7 @@
                     <CheckBox x:Name="ToolForYou" Tag="foryou" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="For you" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolProjects" Tag="projects" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Projects" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolServices" Tag="services" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Services" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolMedia" Tag="media" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Media" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolJiggler" Tag="jiggler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Jiggler" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolScheduler" Tag="scheduler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Scheduler" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolKeys" Tag="keys" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Keys" Click="Tool_Click"/>
@@ -132,7 +133,7 @@
 
                     <WrapPanel Margin="0,12,0,0">
                         <Button x:Name="BackupNowBtn" Content="Back up now" Click="BackupNow_Click"/>
-                        <Button Style="{StaticResource BtnGhost}" Content="Set or change passphrase" Margin="8,0,0,0" Click="Passphrase_Click"/>
+                        <Button x:Name="PassphraseBtn" Style="{StaticResource BtnGhost}" Content="Change passphrase" Margin="8,0,0,0" Click="Passphrase_Click"/>
                         <Button Style="{StaticResource BtnGhost}" Content="Open .jwick files with HashBoard" Margin="8,0,0,0" Click="Associate_Click"/>
                     </WrapPanel>
 

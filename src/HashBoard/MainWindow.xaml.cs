@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         _pages["foryou"] = new ForYouPage();
         _pages["projects"] = new ProjectsPage();
         _pages["services"] = new ServicesPage();
+        _pages["media"] = new MediaPage();
         _pages["jiggler"] = new JigglerPage();
         _pages["scheduler"] = new SchedulerPage();
         _pages["keys"] = new KeysPage();
@@ -103,7 +104,7 @@ public partial class MainWindow : Window
         PageHost.Content = page;
         var nav = _moduleNav.TryGetValue(key, out var mod) ? mod.Nav : key switch
         {
-            "foryou" => NavForYou, "projects" => NavProjects, "services" => NavServices, "jiggler" => NavJiggler, "scheduler" => NavScheduler,
+            "foryou" => NavForYou, "projects" => NavProjects, "services" => NavServices, "media" => NavMedia, "jiggler" => NavJiggler, "scheduler" => NavScheduler,
             "keys" => NavKeys, "notes" => NavNotes, "settings" => NavSettings, _ => NavHome,
         };
         if (nav.IsChecked != true) nav.IsChecked = true;
@@ -120,7 +121,7 @@ public partial class MainWindow : Window
     public void ApplyTools()
     {
         var s = App.Host.Settings;
-        foreach (var (key, nav) in new (string, RadioButton)[] { ("foryou", NavForYou), ("projects", NavProjects), ("services", NavServices), ("jiggler", NavJiggler), ("scheduler", NavScheduler), ("keys", NavKeys), ("notes", NavNotes) })
+        foreach (var (key, nav) in new (string, RadioButton)[] { ("foryou", NavForYou), ("projects", NavProjects), ("services", NavServices), ("media", NavMedia), ("jiggler", NavJiggler), ("scheduler", NavScheduler), ("keys", NavKeys), ("notes", NavNotes) })
         {
             bool show = s.Shows(key);
             nav.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -147,6 +148,7 @@ public partial class MainWindow : Window
         (_current as IPage)?.Refresh();
 
         JiggleDot.Visibility = host.Jiggle.Snapshot().Running ? Visibility.Visible : Visibility.Collapsed;
+        MediaDot.Visibility = host.Watching.Now(DateTime.Now).Watching ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (_, e) in _moduleNav)
         {
             bool busy;
@@ -1224,14 +1226,14 @@ public static class Snapshotter
             var status = host.HandleAsync(new IpcRequest { Args = new[] { "media", "status" } }); Pump(status);
             Check("media setup: hb media status reads this PC without changing anything (" + status.Result.Text.Split('\n').Length + " lines)",
                 status.Result.Code == 0 && status.Result.Text.Contains("Jellyfin") && status.Result.Text.Contains("Tailscale"));
-            CheckWatching();
+            CheckWatching(fake);
         }
 
-        // Who's watching: a stand-in Jellyfin service and made-up answers (the real Jellyfin is never asked; no real key).
-        void CheckWatching()
+        // Who's watching and the Media page: a stand-in Jellyfin service and made-up answers (the real Jellyfin is never asked; no real key).
+        void CheckWatching(MediaReport fakeReport)
         {
             var watch = host.Watching;
-            host.Services.Save(new ServiceDef { Name = "jellyfin (test)", Group = "Media", Command = "cmd /c \"rem jellyfin.exe & ping -n 90 127.0.0.1 >nul\"" });
+            host.Services.Save(new ServiceDef { Name = "jellyfin (test)", Group = "Media", Command = "cmd /c \"ping -n 900 127.0.0.1 >nul & rem stands in for jellyfin.exe\"" });
             var jrt = host.Services.Find("jellyfin (test)")!;
             host.Services.StartService(jrt);
             for (int i = 0; i < 40 && !ServiceRules.IsUp(jrt.State); i++) Pump(Task.Delay(100));
@@ -1241,10 +1243,33 @@ public static class Snapshotter
                   "NowPlayingItem":{"Name":"Ex Machina","Type":"Movie","ProductionYear":2015,"RunTimeTicks":60000000000}},
                  {"UserName":"Blue","DeviceName":"Galaxy S21","Client":"Jellyfin Android"}]
                 """;
+            // A made-up library: one folder with two files of known size, one that doesn't exist.
+            var mediaFake = Path.Combine(AppPaths.DataDir, "media-fake");
+            var filmsDir = Directory.CreateDirectory(Path.Combine(mediaFake, "Films")).FullName;
+            File.WriteAllBytes(Path.Combine(filmsDir, "a.mkv"), new byte[300_000]);
+            File.WriteAllBytes(Path.Combine(filmsDir, "b.mkv"), new byte[200_000]);
+            var gone = Path.Combine(mediaFake, "Unplugged");
+            var jdata = Directory.CreateDirectory(Path.Combine(mediaFake, "jellyfin-data")).FullName;
+            string J(string p) => System.Text.Json.JsonSerializer.Serialize(p);
+            var fakeAnswers = new Dictionary<string, string>
+            {
+                ["/Library/VirtualFolders"] = $$"""[{"Name":"Films","CollectionType":"movies","Locations":[{{J(filmsDir)}}]},{"Name":"Shows","CollectionType":"tvshows","Locations":[{{J(gone)}}]}]""",
+                ["/Items/Counts"] = """{"MovieCount":312,"SeriesCount":41,"EpisodeCount":2104}""",
+                ["/System/ActivityLog/Entries"] = $$"""{"Items":[{"Name":"Diane is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"{{DateTime.UtcNow.AddMinutes(-3):yyyy-MM-ddTHH:mm:ssZ}}"},{"Name":"Failed login try from 192.168.1.77","Type":"AuthenticationFailed","Date":"{{DateTime.UtcNow.AddMinutes(-1):yyyy-MM-ddTHH:mm:ssZ}}"}]}""",
+                ["/System/Info"] = $$"""{"ServerName":"Home Media","Version":"10.11.11","ProgramDataPath":{{J(jdata)}},"CachePath":"","LogPath":"","TranscodingTempPath":""}""",
+            };
             string? sentKey = null;
             string answer = fakeSessions;
             int code = 200;
-            watch.FakeAsk = k => { sentKey = k; return Task.FromResult((code, answer)); };
+            var asked = new List<string>();
+            watch.FakeAsk = (path, k) =>
+            {
+                sentKey = k;
+                asked.Add(path);
+                if (path.StartsWith("/Sessions")) return Task.FromResult((code, answer));
+                var hit = fakeAnswers.FirstOrDefault(kv => path.StartsWith(kv.Key));
+                return Task.FromResult(hit.Key == null ? (404, "") : (code, hit.Value));
+            };
             try
             {
                 Pump(watch.RefreshAsync());
@@ -1252,26 +1277,54 @@ public static class Snapshotter
                     !watch.HasKey && sentKey == null && !watch.Now(DateTime.Now).Known && !host.Tasks.Current(DateTime.Now).Any(t => t.Source == "Jellyfin")
                     && host.CautionFor(jrt) == "");
 
-                var mw = new MediaSetupWindow { Pretend = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = -6000, ShowActivated = false, ShowInTaskbar = false, Height = 1500 };
-                mw.Show(); Pump(Task.Delay(200));
-                mw.WatchKeyBox.Password = "not a key";
-                Pump(mw.SaveWatchKey());
-                Check("who's watching: something that isn't a key is refused in the window", !watch.HasKey && mw.WatchError.Visibility == Visibility.Visible);
-                mw.WatchKeyBox.Password = fakeJellyKey;
-                Pump(mw.SaveWatchKey()); Pump(Task.Delay(200));
+                var mp = w.Page<MediaPage>("media");
+                mp.ShowSetupReport(fakeReport);
+                w.Navigate("media"); Pump(Task.Delay(300));
+                Check("media page: in the sidebar; with no key the key card is shown with its green button to Jellyfin's API keys page: " + watch.KeysPageUrl,
+                    w.CurrentPage == "media" && mp.KeyCard.Visibility == Visibility.Visible && mp.KeysPageBtn.Style == Ui.Style("BtnPrimary")
+                    && watch.KeysPageUrl.EndsWith("/web/#/dashboard/keys") && Descendants<TextBlock>(mp.PlayingPanel).Any(t => t.Text.Contains("can't see what's playing")));
+                Shot("34-media-no-key");
+                mp.KeyBox.Password = "not a key";
+                Pump(mp.SaveKey());
+                Check("media page: something that isn't a key is refused", !watch.HasKey && mp.KeyError.Visibility == Visibility.Visible);
+                mp.KeyBox.Password = fakeJellyKey;
+                Pump(mp.SaveKey()); Pump(Task.Delay(200));
                 var keyFile = AppPaths.File("jellyfin-key.dat");
-                Check("who's watching: the pasted key is kept encrypted (never in the clear), only its last 4 shown, and Jellyfin is asked with it at once: " + mw.WatchKeyText.Text,
+                Check("who's watching: the pasted key is kept encrypted (never in the clear), only its last 4 shown, and Jellyfin is asked with it at once: " + mp.KeyText.Text,
                     watch.HasKey && sentKey == fakeJellyKey && !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(keyFile)).Contains(fakeJellyKey)
                     && host.Settings.Jellyfin.KeyHint == "WXYZ" && !File.ReadAllText(AppPaths.File("settings.json")).Contains(fakeJellyKey)
-                    && mw.WatchKeyText.Text.Contains("...WXYZ") && mw.WatchKeyText.Text.Contains("The key works") && mw.WatchKeyBox.Password.Length == 0);
+                    && mp.KeyText.Text.Contains("...WXYZ") && mp.KeyText.Text.Contains("The key works") && mp.KeyBox.Password.Length == 0
+                    && mp.KeyCard.Visibility == Visibility.Collapsed && mp.KeyError.Visibility == Visibility.Collapsed);
                 Check("who's watching: the key's dates go on the Keys page (a yearly reminder; Jellyfin keys don't expire)",
                     host.Scheduler.Keys.Any(k => k.Name == WatchingService.KeyName && k.RotateEveryDays == 365));
                 var running = host.Tasks.Current(DateTime.Now).Where(t => t.Source == "Jellyfin").ToList();
                 Check("who's watching: the film shows under Running now (for the phone) with who and where; the app open on a menu doesn't",
                     running.Count == 1 && running[0] is { Name: "Ex Machina (2015)", Detail: "Diane on Fire TV", Fraction: 0.5, Running: true });
-                Check("who's watching: the window lists it", mw.WatchList.Children.Count == 1 && ((TextBlock)mw.WatchList.Children[0]).Text.Contains("Diane on Fire TV: Ex Machina (2015)"));
-                mw.Scroller.ScrollToEnd(); Pump(Task.Delay(300));
-                ShotOf(mw.Root, "34-media-watching");
+                w.Navigate("media"); Pump(Task.Delay(200));     // the sidebar is refreshed with the page
+                var playing = Descendants<TextBlock>(mp.PlayingPanel).Select(t => t.Text).ToList();
+                Check("media page: now playing shows the title, who, where and how it's sent, with a progress bar; the sidebar dot is on: " + string.Join(" | ", playing) + $" (rows {mp.PlayingPanel.Children.Count}, dot {w.MediaDot.Visibility})",
+                    playing.Contains("Ex Machina (2015)") && playing.Any(t => t.Contains("Diane on Fire TV") && t.Contains("Direct play")) && playing.Contains("50%")
+                    && mp.PlayingPanel.Children.Count == 1 && w.MediaDot.Visibility == Visibility.Visible);
+                Pump(mp.LoadLibraryNow());
+                Pump(mp.CountSizesNow()); Pump(Task.Delay(200));
+                var library = Descendants<TextBlock>(mp.LibraryPanel).Select(t => t.Text.Length > 0 ? t.Text : string.Concat(t.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text))).ToList();
+                Check("media page: the library's counts, its libraries and folders, each folder's size and files (a missing one is said), Jellyfin's own folder, and the drives: "
+                      + mp.CountsText.Text + " | " + mp.SizesText.Text.Replace("\n", " ") + " | " + string.Join(" / ", library),
+                    mp.CountsText.Text == "312 films  ·  41 shows  ·  2,104 episodes" && library.Any(t => t.StartsWith("Films") && t.Contains("Films"))
+                    && library.Contains("500 KB  ·  2 files") && library.Contains("not found") && library.Any(t => t.Contains("Settings and database"))
+                    && mp.SizesText.Text.Contains("Sizes counted at") && mp.SizesText.Text.Contains("free of")
+                    && asked.Any(p => p.StartsWith("/Library/VirtualFolders")) && asked.Any(p => p.StartsWith("/System/ActivityLog/Entries")));
+                var activity = Descendants<TextBlock>(mp.ActivityPanel).ToList();
+                Check("media page: Jellyfin's recent activity, newest first, a failed sign-in in the warning colour",
+                    activity.Any(t => t.Text.StartsWith("Failed login") && t.Foreground == Ui.Res("Warn")) && activity.Any(t => t.Text.StartsWith("Diane is playing")));
+                Check("media page: the setup checks as a list (fixes are in Media setup), and the key's state",
+                    mp.SetupPanel.Children.Count == MediaSetup.Rows(fakeReport).Count && mp.KeyText.Text.Contains("...WXYZ") && mp.ForgetKeyBtn.Visibility == Visibility.Visible);
+                for (int i = 0; i < 3; i++) { Pump(Task.Delay(1100)); mp.Refresh(); }
+                Check("media page: right now shows this PC's network and Jellyfin's load", mp.LoadPanel.Children.Count >= 1);
+                Shot("35-media-page");
+                mp.Scroller.ScrollToEnd(); Pump(Task.Delay(300));
+                Shot("36-media-page-end");
+                mp.Scroller.ScrollToHome();
                 if (!host.Guard.StandingBy)
                 {
                     host.Guard.Check();
@@ -1293,21 +1346,22 @@ public static class Snapshotter
                 jrt.Def.Caution = "";
 
                 code = 401;
-                Pump(watch.RefreshAsync()); mw.ShowWatching();
-                Check("who's watching: a key Jellyfin turns down is noticed and said, and then it stops asking: " + mw.WatchKeyText.Text,
-                    host.Settings.Jellyfin.KeyRejected && !watch.Now(DateTime.Now).Known && mw.WatchKeyText.Text.Contains("turned down") && watch.NotReady!.Contains("turned the saved key down"));
+                Pump(watch.RefreshAsync()); mp.Refresh();
+                Check("who's watching: a key Jellyfin turns down is noticed and said (the key card comes back), and then it stops asking: " + mp.KeyText.Text,
+                    host.Settings.Jellyfin.KeyRejected && !watch.Now(DateTime.Now).Known && mp.KeyText.Text.Contains("turned down") && watch.NotReady!.Contains("turned the saved key down")
+                    && mp.KeyCard.Visibility == Visibility.Visible && mp.KeyIntro.Text.StartsWith("Jellyfin turned down the saved key"));
                 sentKey = null;
                 Pump(watch.RefreshAsync());
                 Check("who's watching: after that it doesn't send the key again until a new one is saved", sentKey == null);
-                watch.ForgetKey(); mw.ShowWatching();
-                Check("who's watching: Forget key removes it", !watch.HasKey && !File.Exists(keyFile) && host.Settings.Jellyfin.KeyHint == "" && mw.WatchForgetBtn.Visibility != Visibility.Visible);
-                mw.Close();
+                watch.ForgetKey(); mp.Refresh();
+                Check("who's watching: Forget key removes it", !watch.HasKey && !File.Exists(keyFile) && host.Settings.Jellyfin.KeyHint == "" && mp.ForgetKeyBtn.Visibility != Visibility.Visible);
             }
             finally
             {
                 watch.FakeAsk = null;
                 if (watch.HasKey) watch.ForgetKey();
                 Pump(host.Services.StopService(jrt));
+                w.Navigate("home");
             }
         }
         File.WriteAllLines(Path.Combine(dir, "ui-check.txt"), results);

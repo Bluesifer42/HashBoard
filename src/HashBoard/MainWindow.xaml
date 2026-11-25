@@ -74,6 +74,14 @@
                                     <Ellipse x:Name="ServicesDot" Width="8" Height="8" Margin="10,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                                 </StackPanel>
                             </RadioButton>
+                            <RadioButton x:Name="NavMedia" Style="{StaticResource NavBtn}" GroupName="nav" Tag="media" Checked="Nav_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE714;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Media" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="MediaDot" Width="8" Height="8" Fill="{StaticResource Accent}" Margin="10,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                             ToolTip="Someone is watching"/>
+                                </StackPanel>
+                            </RadioButton>
                             <RadioButton x:Name="NavJiggler" Style="{StaticResource NavBtn}" GroupName="nav" Tag="jiggler" Checked="Nav_Checked">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE962;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>

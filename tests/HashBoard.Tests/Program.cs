@@ -1319,6 +1319,36 @@ Ok.
     Check("jellyfin: the key goes in the header Jellyfin 10.11 reads, never in the address; paused films stay counted 15 minutes",
         JellyfinWatch.AuthHeader("abc") == "MediaBrowser Token=\"abc\"" && JellyfinWatch.SessionsUrl(0) == "http://127.0.0.1:8096/Sessions?activeWithinSeconds=900"
         && !JellyfinWatch.SessionsUrl(8920).Contains("key", StringComparison.OrdinalIgnoreCase));
+    Check("jellyfin: how each is sent, in words (a converted stream's bitrate is kept)",
+        streams[0].Method == "Direct play" && streams[1].Method == "Transcoding" && streams[2].Method == "Transcoding" && streams[0].Bitrate == null
+        && JellyfinWatch.ParseSessions("""[{"PlayState":{"PlayMethod":"DirectStream"},"TranscodingInfo":{"Bitrate":8000000},"NowPlayingItem":{"Name":"X"}}]""")
+            is [{ Method: "Direct stream", Transcoding: false, Bitrate: 8000000 }]);
+    var libs = JellyfinWatch.ParseLibraries("""
+        [{"Name":"Films","CollectionType":"movies","Locations":["F:\\Media\\Films","F:\\Media\\Films"]},
+         {"Name":"Shows","CollectionType":"tvshows","Locations":["F:\\Media\\TV","E:\\More TV"]},
+         {"Name":"Odds","Locations":[]},{"CollectionType":"music"}]
+        """);
+    Check("jellyfin: libraries are read with their kind and folders (duplicates once; a nameless one dropped)",
+        libs.Count == 3 && libs[0] is { Name: "Films", Kind: "Films" } && libs[0].Folders.SequenceEqual(new[] { @"F:\Media\Films" })
+        && libs[1].Folders.Count == 2 && libs[1].Kind == "TV shows" && libs[2] is { Kind: "Mixed", Folders.Count: 0 });
+    var counts = JellyfinWatch.ParseCounts("""{"MovieCount":312,"SeriesCount":1,"EpisodeCount":2104,"SongCount":0,"AlbumCount":5,"ItemCount":9999}""");
+    Check("jellyfin: what's in it, in words, leaving out what there's none of",
+        counts.SequenceEqual(new (string, long)[] { ("films", 312), ("show", 1), ("episodes", 2104), ("albums", 5) }));
+    var log = JellyfinWatch.ParseActivity("""
+        {"Items":[{"Name":"Diane is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"2026-11-25T02:03:29.12Z","Severity":"Information"},
+                  {"Name":"Failed login try from 192.168.1.77","Type":"AuthenticationFailed","Date":"2026-11-25T03:00:00Z","Severity":"Information"},
+                  {"Name":"no date","Type":"x"}],"TotalRecordCount":3}
+        """);
+    Check("jellyfin: the activity log is read newest first, in local time; a failed sign-in is flagged",
+        log.Count == 2 && log[0] is { Warning: true, Type: "AuthenticationFailed" } && !log[1].Warning
+        && log[1].At == new DateTime(2026, 11, 25, 2, 3, 29, 120, DateTimeKind.Utc).ToLocalTime());
+    Check("jellyfin: its own folders come from /System/Info",
+        JellyfinWatch.ParseServer("""{"ServerName":"Home","Version":"10.11.11","ProgramDataPath":"D:\\Jellyfin\\data","CachePath":"D:\\Jellyfin\\cache","LogPath":"D:\\Jellyfin\\data\\log","TranscodingTempPath":"D:\\Jellyfin\\cache\\transcodes"}""")
+            == new JellyfinServer("Home", "10.11.11", @"D:\Jellyfin\data", @"D:\Jellyfin\cache", @"D:\Jellyfin\data\log", @"D:\Jellyfin\cache\transcodes")
+        && ThrowsAny(() => JellyfinWatch.ParseLibraries("{}")) && ThrowsAny(() => JellyfinWatch.ParseActivity("[]")));
+    Check("jellyfin: speeds in bits, sizes in bytes",
+        JellyfinWatch.Rate(1_775_000) == "14.2 Mbit/s" && JellyfinWatch.Rate(80_000) == "640 kbit/s" && JellyfinWatch.Rate(-5) == "0 kbit/s"
+        && JellyfinWatch.Size(1_234_000_000_000) == "1.23 TB" && JellyfinWatch.Size(512_300_000_000) == "512.3 GB" && JellyfinWatch.Size(34_000_000) == "34 MB");
     Check("jellyfin: a pasted key that plainly isn't one is refused",
         JellyfinWatch.KeyProblem("0123456789abcdef0123456789abcdef") == null && JellyfinWatch.KeyProblem("") != null
         && JellyfinWatch.KeyProblem("hello") != null && JellyfinWatch.KeyProblem("0123456789abcdef 0123456789abcdef") != null);

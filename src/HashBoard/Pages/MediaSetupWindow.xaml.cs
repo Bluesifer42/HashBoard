@@ -27,10 +27,12 @@ public partial class MediaSetupWindow : Window
     public MediaSetupWindow()
     {
         InitializeComponent();
-        Loaded += async (_, _) => { ShowWatching(); if (_report == null && !Pretend) await Recheck(); };
-        App.Host.Watching.Changed += ShowWatching;
-        Closed += (_, _) => { App.Host.Watching.Changed -= ShowWatching; if (Current == this) Current = null; };
+        Loaded += async (_, _) => { if (_report == null && !Pretend) await Recheck(); };
+        Closed += (_, _) => { if (Current == this) Current = null; };
     }
+
+    /// <summary>Each real check's result (the Media page shows the latest).</summary>
+    public static event Action<MediaReport>? Reported;
 
     public static void Open(Window? owner)
     {
@@ -51,7 +53,7 @@ public partial class MediaSetupWindow : Window
     {
         RecheckBtn.IsEnabled = false;
         CheckedText.Text = "Checking...";
-        try { ShowReport(await MediaSetupService.CheckAsync(App.Host)); }
+        try { var r = await MediaSetupService.CheckAsync(App.Host); ShowReport(r); Reported?.Invoke(r); }
         catch (Exception ex) { CheckedText.Text = "The check stopped: " + ex.Message; }
         finally { RecheckBtn.IsEnabled = true; }
     }
@@ -255,69 +257,6 @@ public partial class MediaSetupWindow : Window
     }
 
     public bool HasQr => QrPanel.Visibility == Visibility.Visible && QrImg.Source != null;
-
-    // ------------------------------------------------------------------ who's watching
-
-    public void ShowWatching()
-    {
-        var w = App.Host.Watching;
-        var cfg = App.Host.Settings.Jellyfin;
-        var now = w.Now(DateTime.Now);
-        WatchList.Children.Clear();
-        if (now.Known)
-        {
-            if (now.Streams.Count == 0) WatchList.Children.Add(Ui.Muted(JellyfinWatch.Summary(now.Streams) + (now.Why.Length > 0 ? $" ({now.Why})." : "."), 6));
-            foreach (var s in now.Streams)
-                WatchList.Children.Add(new TextBlock
-                {
-                    Text = "•  " + JellyfinWatch.Line(s) + (s.Fraction is double f ? $"  ({f * 100:0}%)" : "") + (s.Transcoding ? ", transcoding" : ""),
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
-                });
-        }
-        WatchKeyText.Foreground = Ui.Res(cfg.KeyRejected ? "Warn" : "Text");
-        WatchKeyText.Text = !w.HasKey ? "No key saved yet, so HashBoard can't see who is watching."
-            : cfg.KeyRejected ? $"Jellyfin turned down the saved key (ending in ...{cfg.KeyHint}). Make a new one and save it here."
-            : $"A key ending in ...{cfg.KeyHint} is saved{(cfg.KeySaved is DateTime d ? $" (since {d:d MMM})" : "")}."
-              + (!now.Known && w.NotReady == null && now.Why.Length > 0 ? $" Right now HashBoard can't tell: {now.Why}." : "");
-        WatchForgetBtn.Visibility = w.HasKey ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    void WatchError_(string? text)
-    {
-        WatchError.Text = text ?? "";
-        WatchError.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    async void WatchSave_Click(object sender, RoutedEventArgs e) => await SaveWatchKey();
-
-    /// <summary>Saves the pasted key, then asks Jellyfin with it straight away (the Save key button).</summary>
-    public async Task SaveWatchKey()
-    {
-        var key = WatchKeyBox.Password.Trim();
-        if (JellyfinWatch.KeyProblem(key) is string bad) { WatchError_(bad); return; }
-        string answer;
-        try { answer = await App.Host.Watching.SaveKey(key); }
-        catch (Exception ex) { WatchError_("The key couldn't be saved: " + ex.Message); return; }
-        WatchKeyBox.Clear();
-        WatchError_(App.Host.Settings.Jellyfin.KeyRejected ? answer : null);
-        ShowWatching();
-        if (!App.Host.Settings.Jellyfin.KeyRejected) WatchKeyText.Text += " " + answer;
-    }
-
-    void WatchForget_Click(object sender, RoutedEventArgs e)
-    {
-        if (!Ui.Confirm("Forget the saved Jellyfin key?\n\nHashBoard stops seeing who is watching. The key still works in Jellyfin until you delete it there (Dashboard > API Keys).")) return;
-        App.Host.Watching.ForgetKey();
-        WatchError_(null);
-        ShowWatching();
-    }
-
-    void WatchOpen_Click(object sender, RoutedEventArgs e)
-    {
-        if (Pretend) return;
-        int port = MediaSetupService.JellyfinService(App.Host) is { } rt && ServiceRules.Port(rt.Def) is > 0 and var p ? p : _report?.Port ?? 8096;
-        MediaSetupService.OpenUrl($"http://localhost:{port}");
-    }
 
     void Root_MouseDown(object sender, MouseButtonEventArgs e)
     {

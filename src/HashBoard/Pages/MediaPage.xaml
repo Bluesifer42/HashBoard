@@ -1,0 +1,97 @@
+<UserControl x:Class="HashBoard.Pages.MediaPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="30,24,30,30">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OpenBtn" Style="{StaticResource BtnGhost}" Content="Open Jellyfin" Click="Open_Click"/>
+                    <Button x:Name="SetupBtn" Content="Media setup" Margin="8,0,0,0" Click="Setup_Click"
+                            ToolTip="Jellyfin, the firewall and Tailscale: check them and set them up for your TVs, phones and tablets"/>
+                </StackPanel>
+                <TextBlock Style="{StaticResource H1}" Text="Media"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,3,0,14" TextWrapping="Wrap"
+                       Text="Jellyfin on this PC: what's playing, what it's using and what's in it. HashBoard only reads here; the Services page runs Jellyfin."/>
+
+            <DockPanel Margin="0,0,0,14">
+                <Ellipse x:Name="StatusDot" Width="10" Height="10" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <!-- shown until a working key is saved -->
+            <Border x:Name="KeyCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Accent}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="LET HASHBOARD SEE WHAT'S PLAYING"/>
+                    <TextBlock x:Name="KeyIntro" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="Jellyfin needs to give HashBoard a key. Press the green button, sign in to Jellyfin, press + (new key), name it HashBoard, then copy the key and paste it here. The key stays encrypted on this PC and is never shown. Signing in to Jellyfin stays yours: HashBoard never handles its password."/>
+                    <Button x:Name="KeysPageBtn" Style="{StaticResource BtnPrimary}" Content="Open Jellyfin's API keys" HorizontalAlignment="Left" Margin="0,12,0,0" Click="KeysPage_Click"/>
+                    <DockPanel Margin="0,12,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Save key" Margin="8,0,0,0" Click="SaveKey_Click"/>
+                            <Button x:Name="CancelKeyBtn" Style="{StaticResource BtnGhost}" Content="Cancel" Margin="8,0,0,0" Click="CancelKey_Click" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <PasswordBox x:Name="KeyBox" Padding="8,6" FontSize="13"
+                                     Background="{StaticResource Field}" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Border}"
+                                     CaretBrush="{StaticResource Text}" SelectionBrush="{StaticResource Accent}" VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="KeyError" Style="{StaticResource Error}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="NOW PLAYING"/>
+                    <StackPanel x:Name="PlayingPanel" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="RIGHT NOW"/>
+                    <StackPanel x:Name="LoadPanel" Margin="0,2,0,0"/>
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Text="Network: this PC's traffic from all programs, so a stream shows here as upload. Tailscale is traffic to your own devices away from home."/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <DockPanel>
+                        <Button x:Name="RecountBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Count sizes again" Click="Recount_Click"/>
+                        <TextBlock Style="{StaticResource H2}" Text="LIBRARY" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="CountsText" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                    <StackPanel x:Name="LibraryPanel"/>
+                    <TextBlock x:Name="SizesText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="RECENT ACTIVITY"/>
+                    <StackPanel x:Name="ActivityPanel" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <DockPanel>
+                        <Button x:Name="CheckBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Check again" Click="Check_Click"/>
+                        <TextBlock Style="{StaticResource H2}" Text="SETUP" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <StackPanel x:Name="SetupPanel" Margin="0,2,0,0"/>
+                    <TextBlock x:Name="SetupNote" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Text="Media setup fixes what isn't right: Jellyfin's service, the firewall (one Windows prompt) and Tailscale, and has the addresses for phones and TVs."/>
+                    <DockPanel Margin="0,14,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="ReplaceKeyBtn" Style="{StaticResource BtnGhost}" Content="Replace key" Click="ReplaceKey_Click"/>
+                            <Button x:Name="ForgetKeyBtn" Style="{StaticResource BtnGhost}" Content="Forget key" Margin="8,0,0,0" Click="ForgetKey_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="KeyText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -14,8 +14,6 @@
                     <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="+  New" VerticalAlignment="Center" Click="New_Click"/>
                     <Button x:Name="PauseAllBtn" DockPanel.Dock="Right" Content="Pause all" Margin="0,0,8,0" VerticalAlignment="Center" Click="PauseAll_Click"
                             ToolTip="Stop everything running now and start the same ones again later"/>
-                    <Button x:Name="MediaSetupBtn" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Media setup" Margin="0,0,8,0" VerticalAlignment="Center" Click="MediaSetup_Click"
-                            ToolTip="Jellyfin, the firewall and Tailscale: check them and set them up for your TVs, phones and tablets"/>
                     <TextBlock Style="{StaticResource H1}" Text="Services"/>
                 </DockPanel>
                 <TextBlock Style="{StaticResource MutedText}" Margin="0,3,0,18" TextWrapping="Wrap"

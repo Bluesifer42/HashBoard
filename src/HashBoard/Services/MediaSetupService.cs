@@ -256,7 +256,7 @@ public static class MediaSetupService
         var lines = MediaSetup.Rows(r).Select(row => $"{row.State switch { SetupState.Ok => "ok  ", SetupState.Warn => "!!  ", SetupState.Bad => "NO  ", _ => "--  " }}{row.Title}" + (row.Detail.Length > 0 ? $"\n      {row.Detail}" : "")).ToList();
         var steps = MediaSetup.AdminSteps(r, tidyOld: true, Array.Empty<int>());
         lines.Add("");
-        lines.Add(steps.Count == 0 ? "Nothing needs admin rights." : $"Needs the owner's OK in one Windows prompt (HashBoard > Services > Media setup):\n" + string.Join("\n", steps.Select(s => "  - " + s.What)));
+        lines.Add(steps.Count == 0 ? "Nothing needs admin rights." : $"Needs the owner's OK in one Windows prompt (HashBoard > Media > Media setup):\n" + string.Join("\n", steps.Select(s => "  - " + s.What)));
         var (home, anywhere) = MediaSetup.Addresses(r);
         if (home.Count + anywhere.Count > 0) lines.Add("\nAddresses: " + string.Join(", ", home.Concat(anywhere)));
         return string.Join("\n", lines);

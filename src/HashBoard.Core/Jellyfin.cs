@@ -15,8 +15,18 @@ public sealed class JellyfinSettings
     public bool KeyRejected { get; set; }
 }
 
-/// <summary>Something playing on Jellyfin: who, on what, what it is, how far in.</summary>
-public sealed record JellyfinStream(string User, string Device, string Client, string Title, bool Paused, bool Transcoding, double? Fraction);
+/// <summary>Something playing on Jellyfin: who, on what, what it is, how far in, how it is sent (and at what bitrate when converted).</summary>
+public sealed record JellyfinStream(string User, string Device, string Client, string Title, bool Paused, bool Transcoding, double? Fraction,
+    string Method = "", long? Bitrate = null);
+
+/// <summary>A Jellyfin library: its name, what kind it is and the folders it reads.</summary>
+public sealed record JellyfinLibrary(string Name, string Kind, IReadOnlyList<string> Folders);
+
+/// <summary>One line of Jellyfin's activity log (playback, sign-ins, failed sign-ins...).</summary>
+public sealed record JellyfinActivity(DateTime At, string Text, string Type, bool Warning);
+
+/// <summary>What Jellyfin says about itself with a key: version and where it keeps its own things.</summary>
+public sealed record JellyfinServer(string Name, string Version, string Data, string Cache, string Logs, string Transcodes);
 
 /// <summary>What HashBoard knows right now: Known = it asked Jellyfin recently and got an answer (or Jellyfin isn't running).</summary>
 public sealed record JellyfinNow(bool Known, IReadOnlyList<JellyfinStream> Streams, string Why, DateTime? At)
@@ -59,9 +69,11 @@ public static class JellyfinWatch
             }
             long? length = Long(item, "RunTimeTicks");
             double? fraction = position is long pos && length is long len && len > 0 ? Math.Clamp((double)pos / len, 0, 1) : null;
-            bool transcoding = method.Equals("Transcode", StringComparison.OrdinalIgnoreCase)
-                || (s.TryGetProperty("TranscodingInfo", out var ti) && ti.ValueKind == JsonValueKind.Object);
-            list.Add(new JellyfinStream(Cut(Str(s, "UserName"), 40), Cut(Str(s, "DeviceName"), 40), Cut(Str(s, "Client"), 40), title, paused, transcoding, fraction));
+            bool hasInfo = s.TryGetProperty("TranscodingInfo", out var ti) && ti.ValueKind == JsonValueKind.Object;
+            bool transcoding = method.Equals("Transcode", StringComparison.OrdinalIgnoreCase) || (hasInfo && method.Length == 0);
+            long? bitrate = hasInfo ? Long(ti, "Bitrate") : null;
+            list.Add(new JellyfinStream(Cut(Str(s, "UserName"), 40), Cut(Str(s, "DeviceName"), 40), Cut(Str(s, "Client"), 40), title, paused, transcoding, fraction,
+                MethodText(method, transcoding), bitrate is > 0 ? bitrate : null));
             if (list.Count >= 20) break;
         }
         return list;
@@ -135,6 +147,111 @@ public static class JellyfinWatch
         if (key.Length < 16 || key.Length > 128 || key.Any(c => char.IsWhiteSpace(c) || c == '"' || char.IsControl(c)))
             return "That doesn't look like a Jellyfin API key (32 letters and digits). Copy the whole key from Jellyfin: Dashboard > API Keys.";
         return null;
+    }
+
+    // ------------------------------------------------------------------ the Media page: the library, the activity log, Jellyfin itself
+
+    /// <summary>"Direct play" (the device plays the file as it is), "Direct stream" (repackaged), "Transcoding" (converted on the fly).</summary>
+    public static string MethodText(string method, bool transcoding) => method.ToLowerInvariant() switch
+    {
+        "directplay" => "Direct play",
+        "directstream" => "Direct stream",
+        "transcode" => "Transcoding",
+        _ => transcoding ? "Transcoding" : "",
+    };
+
+    /// <summary>/Library/VirtualFolders: each library's name, kind and folders.</summary>
+    public static List<JellyfinLibrary> ParseLibraries(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new FormatException("Jellyfin's answer wasn't a list of libraries.");
+        var list = new List<JellyfinLibrary>();
+        foreach (var l in doc.RootElement.EnumerateArray())
+        {
+            if (l.ValueKind != JsonValueKind.Object) continue;
+            var folders = l.TryGetProperty("Locations", out var locs) && locs.ValueKind == JsonValueKind.Array
+                ? locs.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => Cut(x.GetString() ?? "", 260)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                : new List<string>();
+            var name = Cut(Str(l, "Name"), 80);
+            if (name.Length > 0) list.Add(new JellyfinLibrary(name, KindText(Str(l, "CollectionType")), folders));
+            if (list.Count >= 50) break;
+        }
+        return list;
+    }
+
+    public static string KindText(string collectionType) => collectionType.ToLowerInvariant() switch
+    {
+        "movies" => "Films",
+        "tvshows" => "TV shows",
+        "music" => "Music",
+        "musicvideos" => "Music videos",
+        "homevideos" => "Home videos and photos",
+        "books" => "Books",
+        "boxsets" => "Collections",
+        "" => "Mixed",
+        var other => char.ToUpperInvariant(other[0]) + other[1..],
+    };
+
+    /// <summary>/Items/Counts: what is in the library, in words, leaving out what there is none of.</summary>
+    public static List<(string Label, long Count)> ParseCounts(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new FormatException("Jellyfin's answer wasn't the counts.");
+        var list = new List<(string, long)>();
+        foreach (var (field, one, many) in new[]
+        {
+            ("MovieCount", "film", "films"), ("SeriesCount", "show", "shows"), ("EpisodeCount", "episode", "episodes"),
+            ("AlbumCount", "album", "albums"), ("SongCount", "song", "songs"), ("MusicVideoCount", "music video", "music videos"),
+            ("BookCount", "book", "books"), ("BoxSetCount", "collection", "collections"),
+        })
+            if (Long(doc.RootElement, field) is long n && n > 0) list.Add((n == 1 ? one : many, n));
+        return list;
+    }
+
+    /// <summary>/System/ActivityLog/Entries: newest first. Failed sign-ins and anything Jellyfin marks as a warning or error are flagged.</summary>
+    public static List<JellyfinActivity> ParseActivity(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new FormatException("Jellyfin's answer wasn't its activity log.");
+        var list = new List<JellyfinActivity>();
+        foreach (var e in items.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            var text = Cut(Str(e, "Name"), 160);
+            if (text.Length == 0 || !DateTime.TryParse(Str(e, "Date"), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)) continue;
+            var type = Str(e, "Type");
+            var severity = Str(e, "Severity");
+            bool warning = type.Contains("Failed", StringComparison.OrdinalIgnoreCase) || severity is "Warning" or "Error" or "Critical";
+            list.Add(new JellyfinActivity(DateTime.SpecifyKind(at, DateTimeKind.Utc).ToLocalTime(), text, type, warning));
+            if (list.Count >= 30) break;
+        }
+        return list.OrderByDescending(a => a.At).ToList();
+    }
+
+    /// <summary>/System/Info (needs the key): its name, version and its own folders.</summary>
+    public static JellyfinServer ParseServer(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var r = doc.RootElement;
+        if (r.ValueKind != JsonValueKind.Object) throw new FormatException("Jellyfin's answer wasn't its system info.");
+        return new JellyfinServer(Cut(Str(r, "ServerName"), 80), Cut(Str(r, "Version"), 30), Cut(Str(r, "ProgramDataPath"), 260),
+            Cut(Str(r, "CachePath"), 260), Cut(Str(r, "LogPath"), 260), Cut(Str(r, "TranscodingTempPath"), 260));
+    }
+
+    /// <summary>"14.2 Mbit/s", "640 kbit/s", "0 kbit/s" (network speeds are in bits).</summary>
+    public static string Rate(double bytesPerSecond)
+    {
+        double bits = Math.Max(0, bytesPerSecond) * 8;
+        return bits >= 1e9 ? $"{bits / 1e9:0.00} Gbit/s" : bits >= 1e6 ? $"{bits / 1e6:0.0} Mbit/s" : $"{bits / 1e3:0} kbit/s";
+    }
+
+    /// <summary>"1.23 TB", "512 GB", "34 MB", "12 KB".</summary>
+    public static string Size(long bytes)
+    {
+        double b = Math.Max(0, bytes);
+        return b >= 1e12 ? $"{b / 1e12:0.00} TB" : b >= 1e9 ? $"{b / 1e9:0.0} GB" : b >= 1e6 ? $"{b / 1e6:0} MB" : $"{b / 1e3:0} KB";
     }
 
     static string Ago(TimeSpan t) => t.TotalSeconds < 5 ? "just now" : t.TotalSeconds < 90 ? $"{(int)t.TotalSeconds} s ago" : $"{(int)t.TotalMinutes} min ago";

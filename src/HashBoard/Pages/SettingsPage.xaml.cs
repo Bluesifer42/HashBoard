@@ -300,6 +300,11 @@ public partial class SettingsPage : UserControl, IPage
                 : st.LastSecondaryFile.Length > 0 ? "Second copy: kept in " + Path.GetDirectoryName(st.LastSecondaryFile) + "."
                 : "Second copy: not saved yet.");
         BackupStatus.Text = string.Join("\n", lines);
+        // No usable passphrase yet: that button is the one to press, so it is the green one (and Back up now steps back).
+        bool needPass = b.Passphrase != PassphraseStatus.Set;
+        PassphraseBtn.Style = Ui.Style(needPass ? "BtnPrimary" : "BtnGhost");
+        PassphraseBtn.Content = needPass ? "Set a passphrase" : "Change passphrase";
+        BackupNowBtn.Style = needPass ? Ui.Style("BtnGhost") : null;
     }
 
     void Autostart_Click(object sender, RoutedEventArgs e)
@@ -322,7 +327,7 @@ public partial class SettingsPage : UserControl, IPage
         App.Host.SaveSettings();
     }
 
-    IEnumerable<CheckBox> ToolBoxes() => new[] { ToolForYou, ToolProjects, ToolServices, ToolJiggler, ToolScheduler, ToolKeys, ToolNotes };
+    IEnumerable<CheckBox> ToolBoxes() => new[] { ToolForYou, ToolProjects, ToolServices, ToolMedia, ToolJiggler, ToolScheduler, ToolKeys, ToolNotes };
 
     // ------------------------------------------------------------------ modules
 

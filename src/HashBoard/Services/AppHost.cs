@@ -230,6 +230,7 @@ public sealed class AppHost : IDisposable
           hb tasks                      what tools are doing right now (downloads and the like)
           hb media status               media server setup: Jellyfin, its service, the firewall, the network, Tailscale
           hb media watching             who is watching Jellyfin right now (check before restarting it)
+          hb media library              what's in Jellyfin: counts, each library and its folders
           hb media open                 open the media setup window on the PC (the fixes are the owner's to press)
           hb service add NAME --command "..." [--folder DIR] [--group G] [--health URL] [--open URL]
                               [--after "a, b"] [--env "A=1;B=2"] [--caution "text"] [--ask] [--auto]
@@ -304,11 +305,22 @@ public sealed class AppHost : IDisposable
                 await Watching.RefreshAsync();
                 return Ok(Watching.Describe(DateTime.Now));
             }
+            case "library":
+            {
+                var (lc, lb) = await Watching.GetAsync("/Library/VirtualFolders");
+                if (lc != 200) return Fail("HashBoard can't read Jellyfin's library: " + (lc == 0 ? lb : $"Jellyfin answered {lc}") + ".");
+                var libs = JellyfinWatch.ParseLibraries(lb);
+                var (cc, cb) = await Watching.GetAsync("/Items/Counts");
+                var counts = cc == 200 ? JellyfinWatch.ParseCounts(cb) : new();
+                var lines = new List<string> { counts.Count > 0 ? string.Join(", ", counts.Select(c => $"{c.Count:N0} {c.Label}")) : $"(no counts: Jellyfin answered {cc})" };
+                foreach (var l in libs) lines.Add($"{l.Name} ({l.Kind}): " + (l.Folders.Count == 0 ? "no folders" : string.Join(", ", l.Folders)));
+                return Ok(string.Join("\n", lines));
+            }
             case "open":
                 ShowWindow();
                 Pages.MediaSetupWindow.Open(Application.Current.MainWindow);
                 return Ok("The media setup window is open on the PC. The fixes are the owner's: its buttons, and one Windows prompt for the firewall.");
-            default: return Fail("Use: hb media status | hb media watching | hb media open");
+            default: return Fail("Use: hb media status | hb media watching | hb media library | hb media open");
         }
     }
 

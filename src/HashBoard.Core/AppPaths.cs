@@ -139,7 +139,7 @@ public sealed class Settings
     public List<string> ModulesRemoved { get; set; } = new();
 
     /// <summary>The tools that can be hidden from the sidebar (Home and Settings are always shown).</summary>
-    public static readonly string[] Tools = { "projects", "foryou", "services", "jiggler", "scheduler", "keys", "notes" };
+    public static readonly string[] Tools = { "projects", "foryou", "services", "media", "jiggler", "scheduler", "keys", "notes" };
     /// <summary>Tools the owner chose to hide. Hiding only hides the page; the tool keeps working.</summary>
     public List<string> HiddenTools { get; set; } = new();
     public bool Shows(string tool) => !HiddenTools.Contains(tool, StringComparer.OrdinalIgnoreCase);
