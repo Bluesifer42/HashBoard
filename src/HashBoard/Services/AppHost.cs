@@ -32,6 +32,10 @@ public sealed class AppHost : IDisposable
     public AgentService Agent { get; }
     public TaskHub Tasks { get; }
     public WatchingService Watching { get; }
+    /// <summary>Every setup guide (media, and the added modules' own).</summary>
+    public SetupHub Setup { get; }
+    /// <summary>The module store: sources, installs, updates.</summary>
+    public ModuleStore Store { get; }
     public TrayIcon? Tray { get; private set; }
     PipeServer? _pipe;
 
@@ -57,6 +61,12 @@ public sealed class AppHost : IDisposable
         Tasks = new TaskHub(this);
         Watching = new WatchingService(this);
         Tasks.Add(now => JellyfinWatch.Tasks(Watching.Now(now)));
+        Tasks.Add(now => Modules.Tasks(now));
+        Setup = new SetupHub(this);
+        Setup.Register(new MediaGuide(this));
+        Store = new ModuleStore(this);
+        // Modules reach HashBoard through the kit from here on.
+        Board.Attach(new KitHost(this));
         Night = new NightModeService(this);
         Jiggle.Changed += () => Night.Sync(Jiggle.Snapshot());
         Jiggle.Stopped += reason =>
@@ -93,6 +103,8 @@ public sealed class AppHost : IDisposable
         Voice.Start();
         _pipe =new PipeServer(req => Application.Current.Dispatcher.InvokeAsync(() => HandleAsync(req)).Task.Unwrap());
         _pipe.Start();
+        Modules.Started();
+        Store.Start();
         Log.Write($"HashBoard {Version} started. Data: {AppPaths.DataDir}");
     }
 
@@ -232,6 +244,18 @@ public sealed class AppHost : IDisposable
           hb media watching             who is watching Jellyfin right now (check before restarting it)
           hb media library              what's in Jellyfin: counts, each library and its folders
           hb media open                 open the media setup window on the PC (the fixes are the owner's to press)
+          hb setup list                 every setup guide (media, and the added modules' own)
+          hb setup status ID            a guide's checks, read now (nothing is changed)
+          hb setup open ID              its window on the PC (the fixes are the owner's to press)
+
+          hb module list                installed modules, their versions, updates waiting
+          hb module sources             the module sources the owner trusts, and their key fingerprints
+          hb module check               read every source again
+          hb module key                 this PC's signing key for the owner's own sources (public half only)
+          hb module publish "build folder" --source "source folder" [--name "..."]
+                              pack a module build into a source and sign its list (the owner's own modules)
+          hb module source add "https://... or folder" --owner-approved
+                              trust a source - only after the owner said yes in chat (installing is his, on the Modules page)
           hb service add NAME --command "..." [--folder DIR] [--group G] [--health URL] [--open URL]
                               [--after "a, b"] [--env "A=1;B=2"] [--caution "text"] [--ask] [--auto]
 
@@ -281,6 +305,8 @@ public sealed class AppHost : IDisposable
         if (a.Word(0) == "night") return await HandleNight(a);
         if (a.Word(0) == "phone") return await HandlePhone(a, req);
         if (a.Word(0) == "media") return await HandleMedia(a);
+        if (a.Word(0) == "setup") return await HandleSetup(a);
+        if (a.Word(0) is "module" or "modules") return await HandleModule(a, req);
         return a.Word(0) is "service" or "services" ? await HandleService(a, req) : Handle(req);
     }
 
@@ -318,10 +344,116 @@ public sealed class AppHost : IDisposable
             }
             case "open":
                 ShowWindow();
-                Pages.MediaSetupWindow.Open(Application.Current.MainWindow);
+                Pages.SetupWindow.Open(Setup.Find("media"), Application.Current.MainWindow);
                 return Ok("The media setup window is open on the PC. The fixes are the owner's: its buttons, and one Windows prompt for the firewall.");
             default: return Fail("Use: hb media status | hb media watching | hb media library | hb media open");
         }
+    }
+
+    /// <summary>hb setup list | status ID | open ID: every setup guide's checks as text, or its window on the PC (the fixes are the owner's).</summary>
+    async Task<IpcResponse> HandleSetup(CliArgs a)
+    {
+        IpcResponse Ok(string text) => new() { Code = 0, Text = text };
+        IpcResponse Fail(string text) => new() { Code = 1, Text = text };
+        var guides = Setup.All;
+        switch (a.Word(1))
+        {
+            case "": case "list":
+                return Ok(string.Join("\n", guides.Select(g => $"{g.Id,-12} {g.Title}" + (g.CheckedAt == default ? "  (not checked yet)" : g.NeedsAttention ? "  - needs attention" : "  - fine"))));
+            case "status": case "open":
+            {
+                var g = Setup.Find(a.Word(2));
+                if (g == null) return Fail($"There's no setup guide called \"{a.Word(2)}\". hb setup list shows them.");
+                if (a.Word(1) == "open")
+                {
+                    ShowWindow();
+                    Pages.SetupWindow.Open(g, Application.Current.MainWindow);
+                    return Ok($"{g.Title} is open on the PC. The fixes are the owner's: its buttons, and one Windows prompt for anything needing admin rights.");
+                }
+                await g.RefreshAsync();
+                g.RaiseRefreshed();
+                return Ok($"{g.Title} (checked {g.CheckedAt:HH:mm:ss}):\n" + g.Describe());
+            }
+            default: return Fail("Use: hb setup list | hb setup status ID | hb setup open ID");
+        }
+    }
+
+    /// <summary>
+    /// hb module ...: agents can see what's installed and offered, check the sources, and publish the owner's own module
+    /// builds to his sources. Installing, updating and removing are the owner's, on the Modules page.
+    /// </summary>
+    async Task<IpcResponse> HandleModule(CliArgs a, IpcRequest req)
+    {
+        IpcResponse Ok(string text) => new() { Code = 0, Text = text };
+        IpcResponse Fail(string text) => new() { Code = 1, Text = text };
+        switch (a.Word(1))
+        {
+            case "": case "list":
+            {
+                var lines = ModuleLoader.Loaded.Select(m =>
+                {
+                    var v = ModuleStore.InstalledVersion(m.Info.Id);
+                    var offer = Store.FindOffer(m.Info.Id);
+                    bool newer = offer != null && v is { Length: > 0 } && ModuleSourceRules.CompareVersions(offer.Module.Version, v) > 0;
+                    return $"{m.Info.Id,-12} {m.Info.Name} {v}  {(Modules.IsAdded(m.Info.Id) ? "added" : "not added")}"
+                        + (offer != null ? $"  from {offer.Source.Name}" : "  (not from a source)") + (newer ? $"  - update to {offer!.Module.Version}" : "")
+                        + (Store.Pending.Contains(m.Info.Id) ? "  - changes at the next start" : "");
+                }).ToList();
+                if (lines.Count == 0) lines.Add("No modules are installed.");
+                var waiting = Store.Offers().Where(o => ModuleStore.InstalledVersion(o.Module.Id) == null).ToList();
+                if (waiting.Count > 0) lines.Add("\nOffered, not installed: " + string.Join(", ", waiting.Select(o => $"{o.Module.Name} {o.Module.Version}")));
+                if (ModuleLoader.Problems.Count > 0) lines.Add("\nProblems:\n  " + string.Join("\n  ", ModuleLoader.Problems));
+                return Ok(string.Join("\n", lines));
+            }
+            case "sources":
+                return Ok(Store.Sources.Count == 0 ? "No module sources yet." : string.Join("\n", Store.Sources.Select(s =>
+                    $"{s.Name}{(s.Official ? " (official)" : "")}\n    {s.Location}\n    key {ModuleSourceRules.Fingerprint(s.Key)}"
+                    + (s.LastRead is { } r ? $"\n    read {TimeText.Relative(r, DateTime.Now)}" : "") + (s.LastError.Length > 0 ? $"\n    problem: {s.LastError}" : ""))));
+            case "check": return Ok(await Store.CheckAsync(announce: false));
+            case "key":
+            {
+                using var key = Store.SigningKey(out bool made);
+                var pub = ModuleSourceRules.PublicKey(key);
+                return Ok($"{(made ? "Made a new signing key for this PC." : "This PC's signing key:")}\n  public key {pub}\n  fingerprint {ModuleSourceRules.Fingerprint(pub)}\nThe private half stays encrypted in HashBoard's data folder.");
+            }
+            case "publish":
+            {
+                // hb module publish "build folder" --source "source folder" [--name "Source name"]
+                var build = string.Join(" ", a.Words.Skip(2)).Trim().Trim('"');
+                var source = a.Get("source")?.Trim().Trim('"');
+                if (build.Length == 0 || string.IsNullOrEmpty(source)) return Fail("Use: hb module publish \"module build folder\" --source \"source folder\" [--name \"Source name\"]");
+                if (!Directory.Exists(build)) return Fail($"There's no folder at {build}.");
+                try { return Ok(Store.Publish(Path.GetFullPath(build), Path.GetFullPath(source), a.Get("name") ?? "HashBoard modules")); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+                { return Fail("It couldn't be published: " + ex.Message); }
+            }
+            case "source":
+            {
+                // Adding a source is a trust decision: the owner's, on the Modules page, or here only after he said yes in chat.
+                if (a.Word(2) != "add") return Fail("Use: hb module source add \"https://... or folder\" --owner-approved   (the Modules page is the usual way)");
+                if (!a.Has("owner-approved")) return Fail("Trusting a module source is the owner's decision (the Modules page). Only if he said yes in chat to this source, run it again with --owner-approved.");
+                var location = string.Join(" ", a.Words.Skip(3)).Trim().Trim('"');
+                var (idx, fp, err) = await Store.PreviewAsync(location);
+                if (idx == null) return Fail("It can't be added: " + err);
+                var s = Store.AddSource(location, idx);
+                Notifier.Add("modules", $"Module source added: {s.Name}", $"Added by an {AgentLabel(req)}, with your OK. Key {fp}. Remove it on the Modules page if that's wrong.", toast: false);
+                return Ok($"Added \"{s.Name}\" ({idx.Modules.Count} module{(idx.Modules.Count == 1 ? "" : "s")}), key {fp}.");
+            }
+            case "install": case "update": case "remove": case "uninstall": case "rollback":
+                return Fail("Installing, updating, rolling back and removing modules are the owner's, on the Modules page (HashBoard asks for a restart afterwards).");
+            default: return Fail("Use: hb module list | hb module sources | hb module check | hb module key | hb module publish \"build\" --source \"folder\"");
+        }
+    }
+
+    /// <summary>Restarts HashBoard and brings it back exactly as it was (window or tray, same page). Services keep running; the jiggler carries on.</summary>
+    public void RestartRestore()
+    {
+        if (Application.Current.MainWindow is MainWindow mw) WindowMemory.Save(mw);
+        var exe = Environment.ProcessPath ?? "";
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c ping -n 5 127.0.0.1 >nul & start \"\" \"{exe}\" --restore")
+            { UseShellExecute = false, CreateNoWindow = true });
+        App.Quitting = true;
+        Application.Current.Shutdown();
     }
 
     /// <summary>hb night ... : scripts list, a timed preview, and a self-check of where the overlays land.</summary>

@@ -110,6 +110,16 @@
                             </RadioButton>
                             <!-- the modules' pages (each shown only while its module is added) -->
                             <StackPanel x:Name="ModuleNav"/>
+                            <RadioButton x:Name="NavModules" Style="{StaticResource NavBtn}" GroupName="nav" Tag="modules" Checked="Nav_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Modules" VerticalAlignment="Center"/>
+                                    <Border x:Name="UpdatesBadge" Background="{StaticResource Accent}" CornerRadius="8" Padding="6,0" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                            ToolTip="Module updates waiting">
+                                        <TextBlock x:Name="UpdatesText" Foreground="{StaticResource AccentInk}" FontSize="11" FontWeight="SemiBold"/>
+                                    </Border>
+                                </StackPanel>
+                            </RadioButton>
                             <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" GroupName="nav" Tag="settings" Checked="Nav_Checked">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>

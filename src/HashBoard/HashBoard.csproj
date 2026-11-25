@@ -15,10 +15,15 @@
     <!-- The owner's artwork (art\hashboard-icon.png), made into the sizes the window, the program file and the phone app use. -->
     <EmbeddedResource Include="Assets\app-*.png" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\hashboard.ico" LogicalName="hashboard.ico" />
+    <!-- The module source HashBoard ships with (its address and the key its list must be signed with). -->
+    <None Include="official-source.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <ProjectReference Include="..\HashBoard.Core\HashBoard.Core.csproj" />
+    <!-- The module kit: modules build against it alone; HashBoard implements its host side. -->
+    <ProjectReference Include="..\HashBoard.Kit\HashBoard.Kit.csproj" />
+    <Using Include="HashBoard.Kit" />
   </ItemGroup>
 </Project>

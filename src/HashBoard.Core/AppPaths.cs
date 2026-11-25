@@ -137,6 +137,8 @@ public sealed class Settings
     public List<string> Modules { get; set; } = new();
     /// <summary>Modules the owner removed on purpose, so they are never added back by themselves.</summary>
     public List<string> ModulesRemoved { get; set; } = new();
+    /// <summary>The module store: the sources the owner trusts, and installs waiting for the next start.</summary>
+    public StoreSettings Store { get; set; } = new();
 
     /// <summary>The tools that can be hidden from the sidebar (Home and Settings are always shown).</summary>
     public static readonly string[] Tools = { "projects", "foryou", "services", "media", "jiggler", "scheduler", "keys", "notes" };

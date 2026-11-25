@@ -27,7 +27,7 @@ public partial class SettingsPage : UserControl, IPage
         BackupFolderBox.Text = s.Backup.Folder;
         SecondBackupBox.Text = s.Backup.SecondFolder;
         AutoBackupSwitch.IsChecked = s.Backup.Automatic;
-        IsVisibleChanged += (_, _) => { if (IsVisible) { FillModules(); FillAgent(); } };
+        IsVisibleChanged += (_, _) => { if (IsVisible) FillAgent(); };
         App.Host.Agent.Changed += RefreshAgent;
     }
 
@@ -329,58 +329,9 @@ public partial class SettingsPage : UserControl, IPage
 
     IEnumerable<CheckBox> ToolBoxes() => new[] { ToolForYou, ToolProjects, ToolServices, ToolMedia, ToolJiggler, ToolScheduler, ToolKeys, ToolNotes };
 
-    // ------------------------------------------------------------------ modules
+    // ------------------------------------------------------------------ modules (their own page now)
 
-    bool _modulesHooked;
-
-    void FillModules()
-    {
-        if (!_modulesHooked) { App.Host.Modules.Changed += FillModules; _modulesHooked = true; }
-        ModulesCard.Visibility = ModuleService.Catalog.Count == 0 && ModuleLoader.Problems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ModulesPanel.Children.Clear();
-        ModulesPanel.Children.Add(Ui.Muted($"Installed modules are separate builds in {ModuleLoader.Folder}, each in its own folder. They run with HashBoard's rights, so only put your own there.", 4));
-        foreach (var problem in ModuleLoader.Problems)
-            ModulesPanel.Children.Add(new TextBlock { Style = Ui.Style("Error"), Text = problem, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
-        foreach (var m in ModuleService.Catalog)
-        {
-            bool added = App.Host.Modules.IsAdded(m.Id);
-            var box = new CheckBox { Style = Ui.Style("Switch"), Margin = new Thickness(0, 14, 0, 0), IsChecked = added, Tag = m.Id,
-                Content = m.Name + (m.Private ? "  (private: never shared)" : "") };
-            box.Click += Module_Click;
-            ModulesPanel.Children.Add(box);
-            ModulesPanel.Children.Add(Ui.Muted(m.Description, 4));
-            var svcs = App.Host.Modules.ServicesOf(m.Id);
-            if (added && svcs.Count > 0)
-                ModulesPanel.Children.Add(Ui.Muted("Its services: " + string.Join(", ", svcs.Select(s => $"{s.Def.Name} ({ServiceRules.StateText(s.State)})")), 2));
-        }
-    }
-
-    async void Module_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not CheckBox { Tag: string id } box) return;
-        var m = ModuleService.Find(id);
-        if (m == null) return;
-        string? error;
-        if (box.IsChecked == true) error = App.Host.Modules.Add(id);
-        else
-        {
-            var svcs = App.Host.Modules.ServicesOf(id);
-            var up = svcs.Where(s => ServiceRules.IsUp(s.State)).Select(s => s.Def.Name).ToList();
-            if (!Ui.Confirm($"Remove the {m.Name} module?\n\n"
-                    + (up.Count > 0 ? $"Running now, and will be stopped: {string.Join(", ", up)}.\n" : "")
-                    + "Its services and page are put away with their settings; adding the module again brings them back. Its own files are not touched."))
-            {
-                box.IsChecked = true;
-                return;
-            }
-            box.IsEnabled = false;
-            error = await App.Host.Modules.Remove(id);
-        }
-        ModulesError.Text = error ?? "";
-        ModulesError.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
-        FillModules();
-        (Application.Current.MainWindow as MainWindow)?.ApplyTools();
-    }
+    void OpenModules_Click(object sender, RoutedEventArgs e) => (Application.Current.MainWindow as MainWindow)?.Navigate("modules");
 
     void Tool_Click(object sender, RoutedEventArgs e)
     {

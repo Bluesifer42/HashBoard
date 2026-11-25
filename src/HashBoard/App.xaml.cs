@@ -10,6 +10,8 @@ public partial class App : Application
 {
     public static AppHost Host { get; private set; } = null!;
     public static bool Quitting { get; set; }
+    /// <summary>True while the screen check runs (throwaway data; nothing real is installed, fetched or restarted).</summary>
+    public static bool ScreenCheck { get; private set; }
     Mutex? _single;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -79,6 +81,7 @@ public partial class App : Application
         catch (Exception ex) { restoreError = ex.Message; Log.Write("restore did not finish: " + ex.Message); }
 
         string? snapDir = args.Get("snap");
+        ScreenCheck = snapDir != null;
         if (snapDir != null) Snapshotter.PrepareFakeSessions();      // before anything loads: the real session store is never looked at
         // Modules (app\modules\<id>\*.dll; --modules adds a test build's folder) load before anything that lists them.
         ModuleLoader.LoadAll(args.Get("modules"));

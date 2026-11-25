@@ -1,0 +1,80 @@
+<UserControl x:Class="HashBoard.Pages.ModulesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="32,26,32,32">
+            <DockPanel>
+                <Button x:Name="CheckBtn" DockPanel.Dock="Right" Style="{StaticResource BtnBase}" Content="Check the sources" VerticalAlignment="Center" Click="Check_Click"/>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource H1}" Text="Modules"/>
+                    <TextBlock x:Name="SubText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="Add what you use. A module runs with HashBoard's own rights, so it only comes from sources you chose to trust, and every download is checked against its source's signed list."/>
+                </StackPanel>
+            </DockPanel>
+
+            <Border x:Name="RestartBanner" Style="{StaticResource Card}" Margin="0,16,0,0" BorderBrush="{StaticResource Accent}" BorderThickness="1" Visibility="Collapsed">
+                <DockPanel>
+                    <Button x:Name="RestartBtn" DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Restart HashBoard" VerticalAlignment="Center" Click="Restart_Click"/>
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock x:Name="RestartTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Text="A module's files are in use while HashBoard runs, so changes land when it starts again. It comes back as it was; services keep running and the jiggler carries on."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <WrapPanel x:Name="Tabs" Margin="0,18,0,0"/>
+            <TextBlock x:Name="ErrorText" Style="{StaticResource Error}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="InfoText" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{StaticResource Accent}" Visibility="Collapsed"/>
+
+            <!-- Browse -->
+            <StackPanel x:Name="BrowseView">
+                <TextBox x:Name="SearchBox" Margin="0,14,0,0" TextChanged="Search_Changed" ToolTip="Search by name or what it does"/>
+                <StackPanel x:Name="BrowseList"/>
+            </StackPanel>
+
+            <!-- Installed -->
+            <StackPanel x:Name="InstalledView" Visibility="Collapsed">
+                <StackPanel x:Name="ProblemsPanel"/>
+                <StackPanel x:Name="InstalledList"/>
+            </StackPanel>
+
+            <!-- Updates -->
+            <StackPanel x:Name="UpdatesView" Visibility="Collapsed">
+                <Button x:Name="UpdateAllBtn" Style="{StaticResource BtnPrimary}" Content="Update all" HorizontalAlignment="Left" Margin="0,14,0,0" Click="UpdateAll_Click"/>
+                <StackPanel x:Name="UpdatesList"/>
+            </StackPanel>
+
+            <!-- Sources -->
+            <StackPanel x:Name="SourcesView" Visibility="Collapsed">
+                <StackPanel x:Name="SourcesList"/>
+                <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource H2}" Text="ADD A SOURCE"/>
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="A web address (https://...) where a source keeps its list, or a folder on this PC. HashBoard reads it first and shows you its key; only add it if you trust whoever runs it."/>
+                        <DockPanel Margin="0,10,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnBase}" Content="Look at it" Margin="8,0,0,0" Click="Preview_Click"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Folder..." Margin="8,0,0,0" Click="PickFolder_Click"/>
+                            <TextBox x:Name="SourceBox"/>
+                        </DockPanel>
+                        <Border x:Name="PreviewCard" Margin="0,12,0,0" Padding="14" CornerRadius="6" BorderThickness="1" BorderBrush="{StaticResource Warn}" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="PreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="PreviewText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                <TextBlock Text="KEY FINGERPRINT" Style="{StaticResource Label}" Margin="0,10,0,2"/>
+                                <TextBox x:Name="PreviewKey" Style="{StaticResource Selectable}" FontFamily="Consolas"/>
+                                <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{StaticResource Warn}"
+                                           Text="Modules run with HashBoard's rights: they can read your files and anything HashBoard can. Add this source only if you trust whoever runs it. From now on HashBoard only believes lists signed with this key."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button x:Name="TrustBtn" Style="{StaticResource BtnPrimary}" Content="I trust it: add it" Click="Trust_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="Cancel" Margin="8,0,0,0" Click="CancelPreview_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

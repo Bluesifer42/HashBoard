@@ -33,7 +33,7 @@ public partial class MediaPage : UserControl, IPage
     public MediaPage()
     {
         InitializeComponent();
-        MediaSetupWindow.Reported += r => { _report = r; ShowSetup(); };
+        MediaGuide.Reported += r => { _report = r; ShowSetup(); };
         App.Host.Watching.Changed += () => { if (IsVisible) { ShowKey(); ShowPlaying(); } };
     }
 
@@ -80,7 +80,7 @@ public partial class MediaPage : UserControl, IPage
     }
 
     void Open_Click(object sender, RoutedEventArgs e) => Ui.Open(App.Host.Watching.HomeUrl);
-    void Setup_Click(object sender, RoutedEventArgs e) => MediaSetupWindow.Open(Window.GetWindow(this));
+    void Setup_Click(object sender, RoutedEventArgs e) => SetupWindow.Open(App.Host.Setup.Find("media"), Window.GetWindow(this));
 
     // ------------------------------------------------------------------ the key
 

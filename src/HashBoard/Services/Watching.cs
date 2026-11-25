@@ -128,6 +128,29 @@ public sealed class WatchingService
         return (code, body);
     }
 
+    /// <summary>
+    /// Asks Jellyfin to look for new files now (POST /Library/Refresh: a library scan, nothing else), for a module that
+    /// just put a film in the library. False when it couldn't ask (no key, not running) or Jellyfin said no.
+    /// </summary>
+    public async Task<bool> RescanAsync()
+    {
+        var rt = MediaSetupService.JellyfinService(_host);
+        if (rt == null || !ServiceRules.IsUp(rt.State) || Cfg.KeyRejected) return false;
+        var key = ReadKey();
+        if (key == null) return false;
+        if (FakeAsk != null) return (await FakeAsk("POST /Library/Refresh", key)).Code is 200 or 204;
+        int port = ServiceRules.Port(rt.Def);
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{(port > 0 ? port : 8096)}/Library/Refresh");
+            req.Headers.TryAddWithoutValidation("Authorization", JellyfinWatch.AuthHeader(key));
+            using var res = await _http.SendAsync(req);
+            Log.Write($"media: asked Jellyfin to scan its library ({(int)res.StatusCode})");
+            return res.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
+    }
+
     /// <summary>Where to make a key in Jellyfin (its API keys page).</summary>
     public string KeysPageUrl => $"http://localhost:{JellyfinPort}/web/#/dashboard/keys";
     public string HomeUrl => $"http://localhost:{JellyfinPort}";

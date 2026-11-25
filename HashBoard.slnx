@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/HashBoard.Core/HashBoard.Core.csproj" />
+    <Project Path="src/HashBoard.Kit/HashBoard.Kit.csproj" />
     <Project Path="src/HashBoard/HashBoard.csproj" />
     <Project Path="src/hb/hb.csproj" />
   </Folder>

@@ -1353,6 +1353,78 @@ Ok.
         JellyfinWatch.KeyProblem("0123456789abcdef0123456789abcdef") == null && JellyfinWatch.KeyProblem("") != null
         && JellyfinWatch.KeyProblem("hello") != null && JellyfinWatch.KeyProblem("0123456789abcdef 0123456789abcdef") != null);
 }
+// ------------------------------------------------------------------ module sources (the module store's signed lists and packages)
+{
+    using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+    using var other = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+    var pub = ModuleSourceRules.PublicKey(key);
+    var idx = new SourceIndex { Name = "Test source", Publisher = "Owner", Key = pub, Modules = { new SourceModule { Id = "archivist", Name = "Archivist", Version = "1.0.0", Kit = "1.0" } } };
+    var bytes = ModuleSourceRules.Serialize(idx);
+    var sig = ModuleSourceRules.Sign(bytes, key);
+    Check("module sources: a list signed with the source's key is believed", ModuleSourceRules.Verify(bytes, sig, pub));
+    var tampered = (byte[])bytes.Clone();
+    tampered[Array.IndexOf(tampered, (byte)'1')] = (byte)'9';
+    Check("module sources: a list changed after signing is not believed", !ModuleSourceRules.Verify(tampered, sig, pub));
+    Check("module sources: a list signed with another key is not believed", !ModuleSourceRules.Verify(bytes, ModuleSourceRules.Sign(bytes, other), pub));
+    Check("module sources: rubbish for a signature or key is a no, not a crash", !ModuleSourceRules.Verify(bytes, "not base64!", pub) && !ModuleSourceRules.Verify(bytes, sig, "AAAA"));
+    var fp = ModuleSourceRules.Fingerprint(pub);
+    Check("module sources: a key's fingerprint is 8 groups of 4 hex digits, and differs between keys: " + fp,
+        System.Text.RegularExpressions.Regex.IsMatch(fp, "^([0-9A-F]{4} ){7}[0-9A-F]{4}$") && fp != ModuleSourceRules.Fingerprint(ModuleSourceRules.PublicKey(other)));
+    Check("module sources: the list reads back the same", ModuleSourceRules.Parse(bytes) is { Name: "Test source", Modules.Count: 1 } back && back.Modules[0].Id == "archivist" && back.Key == pub);
+    Check("module sources: versions compare by numbers (1.10 > 1.9, 2 = 2.0.0, a -beta tail is ignored)",
+        ModuleSourceRules.CompareVersions("1.10.0", "1.9.3") > 0 && ModuleSourceRules.CompareVersions("2", "2.0.0") == 0
+        && ModuleSourceRules.CompareVersions("1.0.0-beta", "1.0.0") == 0 && ModuleSourceRules.CompareVersions("0.9", "1.0") < 0);
+
+    byte[] Zip(params (string Name, string Text)[] entries)
+    {
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            foreach (var (name, text) in entries) { using var w = new StreamWriter(z.CreateEntry(name).Open()); w.Write(text); }
+        return ms.ToArray();
+    }
+    string? Pkg(byte[] zip, string id = "archivist", string version = "1.0.0")
+    {
+        using var z = new System.IO.Compression.ZipArchive(new MemoryStream(zip));
+        return ModuleSourceRules.CheckPackage(z, id, version);
+    }
+    const string manifest = """{"id":"archivist","version":"1.0.0","kit":"1.0"}""";
+    Check("module packages: a good one passes (module.json for that id and version, a .dll to load)", Pkg(Zip(("module.json", manifest), ("HashBoard.Archivist.dll", "x"))) == null);
+    Check("module packages: a file that would land outside its folder is refused", Pkg(Zip(("module.json", manifest), ("a.dll", "x"), ("../../evil.dll", "x")))?.Contains("outside") == true);
+    Check("module packages: a rooted path is refused", Pkg(Zip(("module.json", manifest), ("a.dll", "x"), ("C:/Windows/evil.dll", "x")))?.Contains("outside") == true);
+    Check("module packages: its own copy of HashBoard's kit is refused", Pkg(Zip(("module.json", manifest), ("a.dll", "x"), ("HashBoard.Kit.dll", "x")))?.Contains("belongs to HashBoard") == true);
+    Check("module packages: a module.json for another module is refused", Pkg(Zip(("module.json", manifest), ("a.dll", "x")), id: "other")?.Contains("not \"other\"") == true);
+    Check("module packages: a different version from the one the list promised is refused", Pkg(Zip(("module.json", manifest), ("a.dll", "x")), version: "1.0.1")?.Contains("version") == true);
+    Check("module packages: no module.json, or no .dll, is refused",
+        Pkg(Zip(("a.dll", "x")))?.Contains("no module.json") == true && Pkg(Zip(("module.json", manifest)))?.Contains("no .dll") == true);
+
+    var tmp = Path.Combine(Path.GetTempPath(), "hb-src-test-" + Guid.NewGuid().ToString("N")[..8]);
+    try
+    {
+        var build = Directory.CreateDirectory(Path.Combine(tmp, "build")).FullName;
+        File.WriteAllText(Path.Combine(build, "module.json"), """{"id":"discs","name":"Discs","version":"0.1.0","kit":"1.0","adds":["a sidebar page"],"changes":["First version"]}""");
+        File.WriteAllText(Path.Combine(build, "HashBoard.Discs.dll"), "not really a dll");
+        File.WriteAllText(Path.Combine(build, "HashBoard.Kit.dll"), "the host's own: left out");
+        File.WriteAllText(Path.Combine(build, "HashBoard.Discs.deps.json"), "{}");
+        var source = Path.Combine(tmp, "source");
+        var entry = ModuleSourceRules.Publish(source, build, key, "Test source", "Owner", new DateTime(2026, 11, 25, 12, 0, 0));
+        var ib = File.ReadAllBytes(Path.Combine(source, ModuleSourceRules.IndexName));
+        var isig = File.ReadAllText(Path.Combine(source, ModuleSourceRules.SignatureName));
+        var zipBytes = File.ReadAllBytes(Path.Combine(source, "packages", "discs-0.1.0.zip"));
+        Check("module publishing: the build is packed, listed with its size and SHA-256, and the list is signed",
+            ModuleSourceRules.Verify(ib, isig, pub) && ModuleSourceRules.Parse(ib).Modules.Single() is { Id: "discs", Version: "0.1.0", File: "packages/discs-0.1.0.zip" } e
+            && e.Size == zipBytes.Length && e.Sha256 == ModuleSourceRules.Sha256(zipBytes) && e.Adds.SequenceEqual(new[] { "a sidebar page" }));
+        Check("module publishing: the package passes its own checks and leaves HashBoard's files and build leftovers out",
+            Pkg(zipBytes, "discs", "0.1.0") == null && new System.IO.Compression.ZipArchive(new MemoryStream(zipBytes)).Entries.Select(x => x.Name).OrderBy(x => x).SequenceEqual(new[] { "HashBoard.Discs.dll", "module.json" }));
+        File.WriteAllText(Path.Combine(build, "module.json"), """{"id":"discs","name":"Discs","version":"0.2.0","kit":"1.0"}""");
+        ModuleSourceRules.Publish(source, build, key, "Test source", "Owner", DateTime.Now);
+        Check("module publishing: a new version replaces the old entry", ModuleSourceRules.Parse(File.ReadAllBytes(Path.Combine(source, ModuleSourceRules.IndexName))).Modules.Single().Version == "0.2.0");
+        bool refused = false;
+        try { ModuleSourceRules.Publish(source, build, other, "Test source", "Owner", DateTime.Now); } catch (InvalidOperationException) { refused = true; }
+        Check("module publishing: a source signed with one key can't be published to with another", refused);
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+}
+
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 

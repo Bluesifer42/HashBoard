@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         _pages["scheduler"] = new SchedulerPage();
         _pages["keys"] = new KeysPage();
         _pages["notes"] = new NotesPage();
+        _pages["modules"] = new ModulesPage();
         _pages["settings"] = new SettingsPage();
         AddModulePages();
         NavHome.IsChecked = true;
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
         host.Sessions.Changed += RefreshAll;
         host.Phone.Changed += RefreshAll;
         host.Modules.Changed += ApplyTools;
+        host.Store.Changed += RefreshAll;
         _timer.Tick += (_, _) =>
         {
             if (++_tick % 10 == 0) host.Jiggle.Prune();
@@ -105,7 +107,7 @@ public partial class MainWindow : Window
         var nav = _moduleNav.TryGetValue(key, out var mod) ? mod.Nav : key switch
         {
             "foryou" => NavForYou, "projects" => NavProjects, "services" => NavServices, "media" => NavMedia, "jiggler" => NavJiggler, "scheduler" => NavScheduler,
-            "keys" => NavKeys, "notes" => NavNotes, "settings" => NavSettings, _ => NavHome,
+            "keys" => NavKeys, "notes" => NavNotes, "modules" => NavModules, "settings" => NavSettings, _ => NavHome,
         };
         if (nav.IsChecked != true) nav.IsChecked = true;
         if (key == "home") App.Host.Notifier.MarkSeen();
@@ -113,6 +115,7 @@ public partial class MainWindow : Window
     }
 
     public T Page<T>(string key) where T : UserControl => (T)_pages[key];
+    public UserControl? PageOrNull(string key) => _pages.GetValueOrDefault(key);
 
     /// <summary>The page being shown (its key).</summary>
     public string CurrentPage => _pages.FirstOrDefault(kv => ReferenceEquals(kv.Value, _current)).Key ?? "home";
@@ -142,10 +145,14 @@ public partial class MainWindow : Window
         if (sender is RadioButton { Tag: string key } && _pages.Count > 0) Navigate(key);
     }
 
+    /// <summary>Refreshes the page being shown and the sidebar now (a module asking, through the kit).</summary>
+    public void RefreshNow() => RefreshAll();
+
     void RefreshAll()
     {
         var host = App.Host;
-        (_current as IPage)?.Refresh();
+        if (_current is IPage page) page.Refresh();
+        else if (_current is IModulePage modulePage) { try { modulePage.Refresh(); } catch (Exception ex) { Log.Write("modules: a page's refresh failed: " + ex.Message); } }
 
         JiggleDot.Visibility = host.Jiggle.Snapshot().Running ? Visibility.Visible : Visibility.Collapsed;
         MediaDot.Visibility = host.Watching.Now(DateTime.Now).Watching ? Visibility.Visible : Visibility.Collapsed;
@@ -175,6 +182,9 @@ public partial class MainWindow : Window
         ForYouBadge.Visibility = forYou > 0 ? Visibility.Visible : Visibility.Collapsed;
         ForYouText.Text = forYou > 99 ? "99+" : forYou.ToString(CultureInfo.InvariantCulture);
         ProjectsDot.Visibility = host.Sessions.Waiting(today).Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        int updates = host.Store.Updates().Count;
+        UpdatesBadge.Visibility = updates > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesText.Text = updates.ToString(CultureInfo.InvariantCulture);
     }
 
     // ------------------------------------------------------------ files dropped anywhere on the window
@@ -350,10 +360,10 @@ public static class Snapshotter
         public bool Busy => false;
         public ModuleReply Command(IReadOnlyList<string> args, string caller) =>
             args.Count > 1 && args[1] == "ping" ? new(true, "pong for " + caller) : new(false, "Use: hb sample ping");
-        public IEnumerable<ServiceDef> DefaultServices() => new[] { new ServiceDef { Name = "sample-hub", Group = "Media", Command = "ping -n 120 127.0.0.1" } };
+        public IEnumerable<ServiceSpec> DefaultServices() => new[] { new ServiceSpec { Name = "sample-hub", Group = "Media", Command = "ping -n 120 127.0.0.1" } };
         /// <summary>While set, the sample module reports a job in a browser (it needs the screen on).</summary>
         public static bool Working { get; set; }
-        public IEnumerable<BusySignal> BusySigns(DateTime now) => Working ? new[] { new BusySignal("the sample module's browser job is running", true) } : Array.Empty<BusySignal>();
+        public IEnumerable<ModuleBusySign> BusySigns(DateTime now) => Working ? new[] { new ModuleBusySign("the sample module's browser job is running", true) } : Array.Empty<ModuleBusySign>();
     }
 
     public const string Sentinel = "SENTINEL-snap-do-not-show";
@@ -1192,11 +1202,117 @@ public static class Snapshotter
             {
                 mc.ScreenCheck(new ModuleCheck
                 {
-                    Window = w, Check = Check, Pump = Pump, Shot = Shot,
-                    Hb = args => { var r = host.Handle(new IpcRequest { Args = args }); return (r.Code, r.Text); },
+                    Window = w, Check = Check, Pump = Pump, Shot = Shot, ShotOf = ShotOf,
+                    Hb = args => { var r = host.HandleAsync(new IpcRequest { Args = args }); Pump(r); return (r.Result.Code, r.Result.Text); },
+                    Navigate = w.Navigate, Page = key => w.PageOrNull(key), NavShown = w.ModuleNavShown, IsAdded = host.Modules.IsAdded,
+                    AddModule = id => { var why = host.Modules.Add(id); w.ApplyTools(); return why; },
+                    ReloadModules = () => { host.Modules.Start(); w.ApplyTools(); },
+                    OpenSetupPretend = g =>
+                    {
+                        var sw = new SetupWindow(g) { Pretend = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = -6000, ShowActivated = false, ShowInTaskbar = false, Height = 1500 };
+                        sw.Show(); sw.ShowAll();
+                        return sw;
+                    },
                 });
             }
             catch (Exception ex) { Check($"the {m.Info.Name} module's screen check stopped with an error: {ex.GetType().Name}: {ex.Message}", false); }
+        }
+
+        // The module store: a source folder made here with a throwaway key; installs go to a test modules folder.
+        try { CheckStore(); }
+        catch (Exception ex) { Check("the module store check stopped with an error: " + ex.GetType().Name + ": " + ex.Message, false); }
+        void CheckStore()
+        {
+            var store = host.Store;
+            store.ModulesRoot = Path.Combine(AppPaths.DataDir, "store-modules");
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            using var otherKey = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            var source = Path.Combine(AppPaths.DataDir, "store-source");
+            var build = Directory.CreateDirectory(Path.Combine(AppPaths.DataDir, "store-build")).FullName;
+            void Build(string version, string kit = "1.0")
+            {
+                File.WriteAllText(Path.Combine(build, "module.json"),
+                    $$"""{"id":"demo","name":"Demo tools","version":"{{version}}","kit":"{{kit}}","publisher":"HashBoard","description":"A module that exists only in the screen check.","glyph":"","adds":["a sidebar page","hb demo ..."],"changes":["Version {{version}}"]}""");
+                File.WriteAllText(Path.Combine(build, "HashBoard.Demo.dll"), "stands in for the module's dll " + version);
+                ModuleSourceRules.Publish(source, build, key, "Screen-check modules", "HashBoard", DateTime.Now);
+            }
+            Build("0.2.0");
+
+            w.Navigate("modules"); Pump(Task.Delay(200));
+            var mp = w.Page<ModulesPage>("modules");
+            mp.ShowTab("sources");
+            var preview = mp.PreviewSource(source); Pump(preview);
+            var fp = ModuleSourceRules.Fingerprint(ModuleSourceRules.PublicKey(key));
+            Check("module store: a source is read first and its key's fingerprint shown before it is trusted",
+                mp.PreviewCard.Visibility == Visibility.Visible && mp.PreviewKey.Text == fp && store.Sources.Count == 0);
+            Shot("37-modules-add-source");
+            mp.TrustPreview(); Pump(Task.Delay(200));
+            Check("module store: trusting it pins that key", store.Sources.Count == 1 && store.Sources[0].Key == ModuleSourceRules.PublicKey(key));
+            mp.ShowTab("browse"); Pump(Task.Delay(200));
+            var offer = store.FindOffer("demo");
+            Check("module store: Browse lists what the source offers, ready to install", offer is { Module.Version: "0.2.0" } && mp.BrowseList.Children.Count == 1);
+            Shot("38-modules-browse");
+
+            // An older copy is installed already: the new one goes in beside it for the next start, and the old one is kept for Roll back.
+            var current = Directory.CreateDirectory(Path.Combine(store.ModulesRoot, "demo")).FullName;
+            File.WriteAllText(Path.Combine(current, "module.json"), """{"id":"demo","name":"Demo tools","version":"0.1.0","kit":"1.0"}""");
+            var install = store.InstallAsync(offer!); Pump(install);
+            Check("module store: installing checks the package against the signed list and puts it in place for the next start" + (install.Result != null ? ": " + install.Result : ""),
+                install.Result == null && File.Exists(Path.Combine(store.ModulesRoot, "demo.pending", "HashBoard.Demo.dll"))
+                && store.Pending.Contains("demo") && store.CanRollBack("demo") && ModuleStore.PreviousVersion("demo") == "0.1.0");
+            mp.Rebuild(); Pump(Task.Delay(100));
+            Check("module store: a banner offers the restart that finishes it", mp.RestartBanner.Visibility == Visibility.Visible && mp.RestartTitle.Text.Contains("Demo tools"));
+            mp.RestartBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Check("module store: the restart button restarts HashBoard (here it only records the press)", store.RestartPressed);
+
+            var roll = store.RollBack("demo");
+            Check("module store: Roll back puts the kept version in place for the next start, and keeps the newer one",
+                roll == null && ModuleLoader.ReadManifest(Path.Combine(store.ModulesRoot, "demo.pending"))?.Version == "0.1.0");
+
+            // A package changed on the server after the list was signed is refused.
+            var zip = Path.Combine(source, "packages", "demo-0.2.0.zip");
+            var good = File.ReadAllBytes(zip);
+            var bad = (byte[])good.Clone(); bad[^5] ^= 0x5A; File.WriteAllBytes(zip, bad);
+            var tampered = store.InstallAsync(offer!); Pump(tampered);
+            Check("module store: a package that isn't what the signed list describes is refused: " + tampered.Result, tampered.Result?.Contains("isn't what the source's signed list describes") == true);
+            File.WriteAllBytes(zip, good);
+
+            // A list re-signed with another key is not believed.
+            var idxPath = Path.Combine(source, ModuleSourceRules.IndexName);
+            var goodIdx = File.ReadAllBytes(idxPath); var goodSig = File.ReadAllText(Path.Combine(source, ModuleSourceRules.SignatureName));
+            var forged = ModuleSourceRules.Parse(goodIdx); forged.Key = ModuleSourceRules.PublicKey(otherKey);
+            ModuleSourceRules.WriteSigned(source, forged, otherKey);
+            var check = store.CheckAsync(announce: false); Pump(check);
+            Check("module store: a list signed with a different key than the trusted one is not believed: " + store.Sources[0].LastError, store.Sources[0].LastError.Contains("different key"));
+            File.WriteAllBytes(idxPath, goodIdx); File.WriteAllText(Path.Combine(source, ModuleSourceRules.SignatureName), goodSig);
+
+            Build("0.3.0", kit: "9.0");
+            var check2 = store.CheckAsync(announce: false); Pump(check2);
+            var future = store.InstallAsync(store.FindOffer("demo")!); Pump(future);
+            Check("module store: a module needing a newer kit than this HashBoard has is refused, saying why", future.Result?.Contains("needs module kit 9.0") == true);
+
+            var cliList = host.HandleAsync(new IpcRequest { Args = new[] { "module", "list" } }); Pump(cliList);
+            var cliInstall = host.HandleAsync(new IpcRequest { Args = new[] { "module", "install", "demo" } }); Pump(cliInstall);
+            var cliSource = host.HandleAsync(new IpcRequest { Args = new[] { "module", "source", "add", source } }); Pump(cliSource);
+            Check("module store: agents can list modules, but installing is the owner's and trusting a source needs his OK",
+                cliList.Result.Code == 0 && cliList.Result.Text.Contains("sample") && cliInstall.Result.Code == 1 && cliInstall.Result.Text.Contains("owner's")
+                && cliSource.Result.Code == 1 && cliSource.Result.Text.Contains("--owner-approved"));
+
+            // Removing a module: its services stop and are put away, and its files go at the next start.
+            if (!host.Modules.IsAdded("sample")) host.Modules.Add("sample");
+            var remove = store.UninstallAsync("sample", deleteData: false); Pump(remove);
+            Check("module store: removing a module takes it off the sidebar now and marks its files to go at the next start",
+                remove.Result == null && !host.Modules.IsAdded("sample") && File.Exists(Path.Combine(store.ModulesRoot, "sample.remove")));
+            Directory.CreateDirectory(Path.Combine(store.ModulesRoot, "sample"));
+            ModuleLoader.ApplyPending(store.ModulesRoot);
+            Check("module store: at the next start the removed module's files go, and the waiting install goes in",
+                !Directory.Exists(Path.Combine(store.ModulesRoot, "sample")) && !File.Exists(Path.Combine(store.ModulesRoot, "sample.remove"))
+                && ModuleLoader.ReadManifest(Path.Combine(store.ModulesRoot, "demo"))?.Version == "0.1.0");
+
+            var setupList = host.HandleAsync(new IpcRequest { Args = new[] { "setup", "list" } }); Pump(setupList);
+            Check("setup: hb setup list shows every guide (media is HashBoard's own)", setupList.Result.Code == 0 && setupList.Result.Text.Contains("media"));
+            mp.ShowTab("installed"); Pump(Task.Delay(200));
+            Shot("39-modules-installed");
         }
 
         // Media server setup: a made-up report for the picture (this PC's real setup is only read by hb media status, below).
@@ -1213,14 +1329,16 @@ public static class Snapshotter
                 Networks = { new NetProfile("Home Wi-Fi", "Wi-Fi", 12, "Private"), new NetProfile("Tailscale", "Tailscale", 20, "Private") },
                 Rules = fakeRules, Tailscale = new TailscaleState(true, true, "my-pc.tail1234.ts.net", "100.101.102.103", ""), LanAddresses = { "192.168.1.50" },
             };
-            var mw = new MediaSetupWindow { Pretend = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = -6000, ShowActivated = false, ShowInTaskbar = false, Height = 1500 };
+            var mg = new MediaGuide(host);
+            mg.Use(fake);
+            var mw = new SetupWindow(mg) { Pretend = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = -6000, ShowActivated = false, ShowInTaskbar = false, Height = 1500 };
             mw.Show();
-            mw.ShowReport(fake); Pump(Task.Delay(300));
+            mw.ShowAll(); Pump(Task.Delay(300));
             var steps = mw.Steps;
             Check("media setup: the window lists the admin steps (old rule out, three rules in, old task out) and shows the commands behind them",
                 steps.Count == 5 && mw.AdminBtn.IsEnabled && mw.ScriptBox.Text.Contains("New-NetFirewallRule -DisplayName 'HashBoard: Jellyfin (tailnet)'"));
             Check("media setup: a row per check, and the anywhere address as a QR code for the phone",
-                mw.ChecksPanel.Children.Count == MediaSetup.Rows(fake).Count && mw.HasQr && mw.QrText.Text.Contains("anywhere"));
+                mw.ChecksPanel.Children.Count == MediaSetup.Rows(fake).Count && mw.ExtraCard.Visibility == Visibility.Visible && mg.QrCaption.Contains("anywhere"));
             ShotOf(mw.Root, "33-media-setup");
             mw.Close();
             var status = host.HandleAsync(new IpcRequest { Args = new[] { "media", "status" } }); Pump(status);

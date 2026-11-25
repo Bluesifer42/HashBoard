@@ -219,36 +219,7 @@ public static class MediaSetupService
 
     public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
-    // ------------------------------------------------------------------ the one elevated run
-
-    /// <summary>
-    /// Runs the steps with admin rights: Windows asks first (UAC), and nothing happens if the owner says no. The script
-    /// is passed inline (-EncodedCommand), never as a file another program could swap. Returns its OK/FAIL lines.
-    /// </summary>
-    public static async Task<(bool Ran, List<string> Lines, string Message)> RunAdminAsync(IReadOnlyList<AdminStep> steps)
-    {
-        if (steps.Count == 0) return (false, new(), "Nothing needs admin rights.");
-        var result = Path.Combine(Path.GetTempPath(), $"hashboard-media-setup-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-        var script = MediaSetup.AdminScript(steps, result);
-        var psi = new ProcessStartInfo(PowerShellExe, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + MediaSetup.Encode(script))
-        {
-            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-        };
-        try
-        {
-            using var p = Process.Start(psi);
-            if (p == null) return (false, new(), "Windows didn't start it.");
-            await p.WaitForExitAsync();
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return (false, new(), "You said no to the Windows prompt, so nothing was changed."); }
-        catch (Win32Exception ex) { return (false, new(), "Windows couldn't run it: " + ex.Message); }
-        var lines = new List<string>();
-        try { if (File.Exists(result)) { lines = File.ReadAllLines(result).ToList(); File.Delete(result); } } catch (IOException) { }
-        Log.Write("media setup: admin steps ran: " + (lines.Count == 0 ? "no report" : string.Join(" | ", lines)));
-        int failed = lines.Count(l => l.StartsWith("FAIL"));
-        return (true, lines, lines.Count == 0 ? "Windows ran it, but it didn't report back. The checks below show what changed."
-            : failed == 0 ? $"Done: all {lines.Count} step{(lines.Count == 1 ? "" : "s")} worked." : $"{lines.Count - failed} worked, {failed} didn't (see below).");
-    }
+    // The one elevated run is AdminRunner's (Setup.cs), shared by every setup guide.
 
     /// <summary>The checks as text, for hb media status.</summary>
     public static string Describe(MediaReport r)

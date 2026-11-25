@@ -96,7 +96,7 @@ public sealed class BusyGuardService : IDisposable
         {
             if (m is not IModuleBusySigns bs || !_host.Modules.IsAdded(m.Info.Id)) continue;
             List<BusySignal> signs;
-            try { signs = bs.BusySigns(DateTime.Now).ToList(); }
+            try { signs = bs.BusySigns(DateTime.Now).Select(s => new BusySignal(s.Reason, s.NeedsScreen)).ToList(); }
             catch (Exception ex) { Log.Write($"busy guard: the {m.Info.Id} module's check failed: {ex.Message}"); continue; }
             foreach (var s in signs) yield return s;
         }
