@@ -11,6 +11,7 @@ namespace HashBoard.Services;
 /// at sizes and times only — no file is ever opened:
 ///   - agents working: their session files grow;
 ///   - watched download folders: files in them change;
+///   - someone watching Jellyfin (what the who's-watching check last heard);
 ///   - work that installed modules report (a job in a browser also keeps the screen on, because it stalls if the screen turns off).
 /// It holds Windows' own keep-awake request (no mouse movement, no settings changed) and releases it when idle.
 /// </summary>
@@ -86,6 +87,9 @@ public sealed class BusyGuardService : IDisposable
             if (Directory.Exists(folder)) latest[folder] = LatestChange(folder);
         foreach (var folder in _folders.Grew(latest))
             yield return new BusySignal($"files changing in {Path.GetFileName(folder.TrimEnd('\\'))}", false);
+
+        // Someone watching Jellyfin (the PC must not sleep mid-film; the screen may turn off).
+        if (JellyfinWatch.Busy(_host.Watching.Now(DateTime.Now)) is BusySignal watching) yield return watching;
 
         // Installed modules' own signs of work (a job in a browser asks for the screen too).
         foreach (var m in ModuleLoader.Loaded)

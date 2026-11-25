@@ -31,6 +31,7 @@ public sealed class AppHost : IDisposable
     public ModuleService Modules { get; }
     public AgentService Agent { get; }
     public TaskHub Tasks { get; }
+    public WatchingService Watching { get; }
     public TrayIcon? Tray { get; private set; }
     PipeServer? _pipe;
 
@@ -54,6 +55,8 @@ public sealed class AppHost : IDisposable
         Modules = new ModuleService(this);
         Agent = new AgentService(this);
         Tasks = new TaskHub(this);
+        Watching = new WatchingService(this);
+        Tasks.Add(now => JellyfinWatch.Tasks(Watching.Now(now)));
         Night = new NightModeService(this);
         Jiggle.Changed += () => Night.Sync(Jiggle.Snapshot());
         Jiggle.Stopped += reason =>
@@ -79,6 +82,7 @@ public sealed class AppHost : IDisposable
         Services.Start();
         Modules.Start();
         Tasks.Start();
+        Watching.Start();
         Backup.Start();
         if (Jiggle.ResumeIfDue() is JigglerRun resumed)
             Notifier.Add("jiggler", "The jiggler carried on after HashBoard restarted",
@@ -115,6 +119,9 @@ public sealed class AppHost : IDisposable
     }
 
     List<ServiceRuntime> RunningServices() => Services.Running();
+
+    /// <summary>What to check before stopping or restarting a service: its caution note, and for Jellyfin who is watching. Empty = nothing.</summary>
+    public string CautionFor(ServiceRuntime rt) => Watching.CautionFor(rt, DateTime.Now);
 
     /// <summary>The tray's one-click pause: everything off for an hour, no questions.</summary>
     public async void PauseForAnHour()
@@ -153,7 +160,7 @@ public sealed class AppHost : IDisposable
             if (Ui.Confirm("Quit HashBoard? Reminders won't fire while it is closed." + jig)) { Jiggle.ForgetRunState(); Quit(); }
             return;
         }
-        string cautions = string.Concat(up.Where(i => !string.IsNullOrWhiteSpace(i.Def.Caution)).Select(i => $"\n    {i.Def.Name}: {i.Def.Caution.Trim()}"));
+        string cautions = string.Concat(up.Select(i => (i, c: CautionFor(i))).Where(x => x.c.Length > 0).Select(x => $"\n    {x.i.Def.Name}: {x.c}"));
         bool? stop = Ui.YesNoCancel(
             $"Quit HashBoard?\n\n{up.Count} service{(up.Count == 1 ? " is" : "s are")} running: {string.Join(", ", up.Select(i => i.Def.Name))}.{cautions}\n\n"
             + $"Yes  -  stop {(up.Count == 1 ? "it" : "them")}, then quit.\n"
@@ -222,6 +229,7 @@ public sealed class AppHost : IDisposable
                               shown on the phone under Running now while the service runs
           hb tasks                      what tools are doing right now (downloads and the like)
           hb media status               media server setup: Jellyfin, its service, the firewall, the network, Tailscale
+          hb media watching             who is watching Jellyfin right now (check before restarting it)
           hb media open                 open the media setup window on the PC (the fixes are the owner's to press)
           hb service add NAME --command "..." [--folder DIR] [--group G] [--health URL] [--open URL]
                               [--after "a, b"] [--env "A=1;B=2"] [--caution "text"] [--ask] [--auto]
@@ -263,6 +271,7 @@ public sealed class AppHost : IDisposable
         Don't allow box on their screen and waits. If nobody answers, ask them in the chat; only if they say
         yes, run the same command again with --owner-approved.
         Services with a caution note are only stopped or restarted from here with --yes, after you have checked.
+        For Jellyfin the note says who is watching right now (once the owner has saved a Jellyfin key).
         """;
 
     public async Task<IpcResponse> HandleAsync(IpcRequest req)
@@ -284,12 +293,22 @@ public sealed class AppHost : IDisposable
         IpcResponse Fail(string text) => new() { Code = 1, Text = text };
         switch (a.Word(1))
         {
-            case "": case "status": return Ok(MediaSetupService.Describe(await MediaSetupService.CheckAsync(this)));
+            case "": case "status":
+            {
+                var report = MediaSetupService.Describe(await MediaSetupService.CheckAsync(this));
+                await Watching.RefreshAsync();
+                return Ok(report + "\n\nWho's watching: " + Watching.Describe(DateTime.Now));
+            }
+            case "watching":
+            {
+                await Watching.RefreshAsync();
+                return Ok(Watching.Describe(DateTime.Now));
+            }
             case "open":
                 ShowWindow();
                 Pages.MediaSetupWindow.Open(Application.Current.MainWindow);
                 return Ok("The media setup window is open on the PC. The fixes are the owner's: its buttons, and one Windows prompt for the firewall.");
-            default: return Fail("Use: hb media status | hb media open");
+            default: return Fail("Use: hb media status | hb media watching | hb media open");
         }
     }
 
@@ -390,9 +409,10 @@ public sealed class AppHost : IDisposable
                 if (!UntilParser.TryParse(u, now, out var at)) return Fail($"Can't read --until \"{u}\" (24-hour HH:mm, e.g. 22:30).");
                 resumeAt = at;
             }
-            var careful = running.Where(r => !string.IsNullOrWhiteSpace(r.Def.Caution)).ToList();
+            if (running.Contains(MediaSetupService.JellyfinService(this)!)) await Watching.RefreshAsync();
+            var careful = running.Select(r => (r, c: CautionFor(r))).Where(x => x.c.Length > 0).ToList();
             if (careful.Count > 0 && !a.Has("yes"))
-                return Fail("Not done. These have a caution note:\n" + string.Join("\n", careful.Select(r => $"  {r.Def.Name}: {r.Def.Caution.Trim()}"))
+                return Fail("Not done. These have a caution note:\n" + string.Join("\n", careful.Select(x => $"  {x.r.Def.Name}: {x.c}"))
                     + "\nCheck them first, then run the same command with --yes.");
             var stopped = await Services.PauseAll(resumeAt);
             string back = Services.Paused is PauseState p ? PauseRules.Comeback(p, DateTime.Now) : "when you resume them";
@@ -440,7 +460,10 @@ public sealed class AppHost : IDisposable
         if (rt == null) return Fail($"There is no service called \"{name}\".\n\n{ServiceListText()}");
         var d = rt.Def;
         bool up = ServiceRules.IsUp(rt.State);
-        string Caution() => $"Not done. \"{d.Name}\" has a caution note: {d.Caution.Trim()}\nCheck that first, then run the same command with --yes.";
+        // Jellyfin: ask who is watching right now, so the warning is up to date.
+        if (verb is "stop" or "restart" && up && MediaSetupService.JellyfinService(this) == rt) await Watching.RefreshAsync();
+        string caution = CautionFor(rt);
+        string Caution() => $"Not done. \"{d.Name}\" has a caution note: {caution}\nCheck that first, then run the same command with --yes.";
 
         switch (verb)
         {
@@ -454,13 +477,13 @@ public sealed class AppHost : IDisposable
             case "stop":
             {
                 if (rt.State is ServiceState.Stopped or ServiceState.Finished or ServiceState.Crashed) return Ok($"\"{d.Name}\" is not running.");
-                if (!string.IsNullOrWhiteSpace(d.Caution) && !a.Has("yes")) return Fail(Caution());
+                if (caution.Length > 0 && !a.Has("yes")) return Fail(Caution());
                 await Services.StopService(rt);
                 return Ok($"Stopped \"{d.Name}\"{(rt.Detail.Length > 0 ? $" ({rt.Detail})" : "")}.");
             }
             case "restart":
             {
-                if (up && !string.IsNullOrWhiteSpace(d.Caution) && !a.Has("yes")) return Fail(Caution());
+                if (up && caution.Length > 0 && !a.Has("yes")) return Fail(Caution());
                 var locked = Services.LockedToStart(rt);
                 if (d.AskBeforeStart && !locked.Contains(d.Name)) locked.Add(d.Name);
                 if (await Permit(locked, "restart") is string refusal) return Fail(refusal);

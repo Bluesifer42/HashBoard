@@ -241,9 +241,9 @@ public partial class ServicesPage : UserControl, IPage
 
     static bool OkToStop(IEnumerable<ServiceRuntime> list, string verb)
     {
-        var notes = list.Where(r => ServiceRules.IsUp(r.State) && !string.IsNullOrWhiteSpace(r.Def.Caution)).ToList();
+        var notes = list.Where(r => ServiceRules.IsUp(r.State)).Select(r => (r, c: App.Host.CautionFor(r))).Where(x => x.c.Length > 0).ToList();
         if (notes.Count == 0) return true;
-        string text = string.Join("\n", notes.Select(r => $"{r.Def.Name}: {r.Def.Caution.Trim()}"));
+        string text = string.Join("\n", notes.Select(x => $"{x.r.Def.Name}: {x.c}"));
         return Ui.Confirm($"{verb}?\n\n{text}");
     }
 

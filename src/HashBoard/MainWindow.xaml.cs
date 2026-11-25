@@ -1224,6 +1224,91 @@ public static class Snapshotter
             var status = host.HandleAsync(new IpcRequest { Args = new[] { "media", "status" } }); Pump(status);
             Check("media setup: hb media status reads this PC without changing anything (" + status.Result.Text.Split('\n').Length + " lines)",
                 status.Result.Code == 0 && status.Result.Text.Contains("Jellyfin") && status.Result.Text.Contains("Tailscale"));
+            CheckWatching();
+        }
+
+        // Who's watching: a stand-in Jellyfin service and made-up answers (the real Jellyfin is never asked; no real key).
+        void CheckWatching()
+        {
+            var watch = host.Watching;
+            host.Services.Save(new ServiceDef { Name = "jellyfin (test)", Group = "Media", Command = "cmd /c \"rem jellyfin.exe & ping -n 90 127.0.0.1 >nul\"" });
+            var jrt = host.Services.Find("jellyfin (test)")!;
+            host.Services.StartService(jrt);
+            for (int i = 0; i < 40 && !ServiceRules.IsUp(jrt.State); i++) Pump(Task.Delay(100));
+            const string fakeJellyKey = "0123456789abcdef0123456789abWXYZ";
+            const string fakeSessions = """
+                [{"UserName":"Diane","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
+                  "NowPlayingItem":{"Name":"Ex Machina","Type":"Movie","ProductionYear":2015,"RunTimeTicks":60000000000}},
+                 {"UserName":"Blue","DeviceName":"Galaxy S21","Client":"Jellyfin Android"}]
+                """;
+            string? sentKey = null;
+            string answer = fakeSessions;
+            int code = 200;
+            watch.FakeAsk = k => { sentKey = k; return Task.FromResult((code, answer)); };
+            try
+            {
+                Pump(watch.RefreshAsync());
+                Check("who's watching: with no key it says so, shows nothing on the phone and holds nothing: " + watch.Describe(DateTime.Now),
+                    !watch.HasKey && sentKey == null && !watch.Now(DateTime.Now).Known && !host.Tasks.Current(DateTime.Now).Any(t => t.Source == "Jellyfin")
+                    && host.CautionFor(jrt) == "");
+
+                var mw = new MediaSetupWindow { Pretend = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = -6000, ShowActivated = false, ShowInTaskbar = false, Height = 1500 };
+                mw.Show(); Pump(Task.Delay(200));
+                mw.WatchKeyBox.Password = "not a key";
+                Pump(mw.SaveWatchKey());
+                Check("who's watching: something that isn't a key is refused in the window", !watch.HasKey && mw.WatchError.Visibility == Visibility.Visible);
+                mw.WatchKeyBox.Password = fakeJellyKey;
+                Pump(mw.SaveWatchKey()); Pump(Task.Delay(200));
+                var keyFile = AppPaths.File("jellyfin-key.dat");
+                Check("who's watching: the pasted key is kept encrypted (never in the clear), only its last 4 shown, and Jellyfin is asked with it at once: " + mw.WatchKeyText.Text,
+                    watch.HasKey && sentKey == fakeJellyKey && !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(keyFile)).Contains(fakeJellyKey)
+                    && host.Settings.Jellyfin.KeyHint == "WXYZ" && !File.ReadAllText(AppPaths.File("settings.json")).Contains(fakeJellyKey)
+                    && mw.WatchKeyText.Text.Contains("...WXYZ") && mw.WatchKeyText.Text.Contains("The key works") && mw.WatchKeyBox.Password.Length == 0);
+                Check("who's watching: the key's dates go on the Keys page (a yearly reminder; Jellyfin keys don't expire)",
+                    host.Scheduler.Keys.Any(k => k.Name == WatchingService.KeyName && k.RotateEveryDays == 365));
+                var running = host.Tasks.Current(DateTime.Now).Where(t => t.Source == "Jellyfin").ToList();
+                Check("who's watching: the film shows under Running now (for the phone) with who and where; the app open on a menu doesn't",
+                    running.Count == 1 && running[0] is { Name: "Ex Machina (2015)", Detail: "Diane on Fire TV", Fraction: 0.5, Running: true });
+                Check("who's watching: the window lists it", mw.WatchList.Children.Count == 1 && ((TextBlock)mw.WatchList.Children[0]).Text.Contains("Diane on Fire TV: Ex Machina (2015)"));
+                mw.Scroller.ScrollToEnd(); Pump(Task.Delay(300));
+                ShotOf(mw.Root, "34-media-watching");
+                if (!host.Guard.StandingBy)
+                {
+                    host.Guard.Check();
+                    Check("who's watching: the busy guard keeps the PC awake while it plays (the screen may turn off): " + host.Guard.Reason,
+                        host.Guard.Hold != AwakeHold.None && host.Guard.Reason.Contains("Diane watching Jellyfin"));
+                }
+                var restart = host.HandleAsync(new IpcRequest { Args = new[] { "service", "restart", "jellyfin (test)" } }); Pump(restart);
+                Check("who's watching: hb service restart refuses without --yes and says who is watching, even with no caution note: " + restart.Result.Text,
+                    restart.Result.Code == 1 && restart.Result.Text.Contains("Right now: Diane on Fire TV is watching Ex Machina (2015)") && ServiceRules.IsUp(jrt.State));
+                var said = host.HandleAsync(new IpcRequest { Args = new[] { "media", "watching" } }); Pump(said);
+                Check("who's watching: hb media watching says who, what and how far in", said.Result.Code == 0 && said.Result.Text.Contains("Diane on Fire TV: Ex Machina (2015)  50%"));
+
+                answer = "[]";
+                Pump(watch.RefreshAsync());
+                Check("who's watching: once nobody is watching, the phone shows nothing and there is nothing to warn about",
+                    watch.Now(DateTime.Now) is { Known: true, Watching: false } && !host.Tasks.Current(DateTime.Now).Any(t => t.Source == "Jellyfin") && host.CautionFor(jrt) == "");
+                jrt.Def.Caution = "Someone may be watching something.";
+                Check("who's watching: a caution note says when it last checked: " + host.CautionFor(jrt), host.CautionFor(jrt).Contains("Right now nobody is watching (checked"));
+                jrt.Def.Caution = "";
+
+                code = 401;
+                Pump(watch.RefreshAsync()); mw.ShowWatching();
+                Check("who's watching: a key Jellyfin turns down is noticed and said, and then it stops asking: " + mw.WatchKeyText.Text,
+                    host.Settings.Jellyfin.KeyRejected && !watch.Now(DateTime.Now).Known && mw.WatchKeyText.Text.Contains("turned down") && watch.NotReady!.Contains("turned the saved key down"));
+                sentKey = null;
+                Pump(watch.RefreshAsync());
+                Check("who's watching: after that it doesn't send the key again until a new one is saved", sentKey == null);
+                watch.ForgetKey(); mw.ShowWatching();
+                Check("who's watching: Forget key removes it", !watch.HasKey && !File.Exists(keyFile) && host.Settings.Jellyfin.KeyHint == "" && mw.WatchForgetBtn.Visibility != Visibility.Visible);
+                mw.Close();
+            }
+            finally
+            {
+                watch.FakeAsk = null;
+                if (watch.HasKey) watch.ForgetKey();
+                Pump(host.Services.StopService(jrt));
+            }
         }
         File.WriteAllLines(Path.Combine(dir, "ui-check.txt"), results);
         Pump(Task.WhenAll(host.Services.Items.Select(i => host.Services.StopService(i))));

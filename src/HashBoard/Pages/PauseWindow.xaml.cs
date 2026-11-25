@@ -27,7 +27,7 @@ public partial class PauseWindow : Window
             AlreadyText.Text = $"Already paused {PauseRules.Describe(already, DateTime.Now)}: {string.Join(", ", alreadyItems.Select(r => r.Def.Name))}. They join this pause.";
             AlreadyText.Visibility = Visibility.Visible;
         }
-        var careful = running.Where(r => !string.IsNullOrWhiteSpace(r.Def.Caution)).Select(r => $"{r.Def.Name}: {r.Def.Caution.Trim()}").ToList();
+        var careful = running.Select(r => (r, c: App.Host.CautionFor(r))).Where(x => x.c.Length > 0).Select(x => $"{x.r.Def.Name}: {x.c}").ToList();
         if (careful.Count > 0)
         {
             CautionText.Text = "Check first.  " + string.Join("\n", careful);

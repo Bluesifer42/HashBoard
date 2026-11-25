@@ -1277,6 +1277,52 @@ Ok.
     Check("media: the addresses for phones and TVs: home network and tailnet",
         homeUrls.SequenceEqual(new[] { "http://192.168.1.186:8096" }) && anywhere.SequenceEqual(new[] { "http://pc.tail1234.ts.net:8096", "http://100.96.1.2:8096" }));
 }
+
+// ------------------------------------------------------------------ who is watching Jellyfin (made-up answers; no real Jellyfin)
+{
+    const string sessions = """
+        [
+          {"UserName":"Diane","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
+           "NowPlayingItem":{"Name":"Ex Machina","Type":"Movie","ProductionYear":2015,"RunTimeTicks":60000000000}},
+          {"UserName":"Blue","DeviceName":"Galaxy S21","Client":"Jellyfin Android","PlayState":{"PositionTicks":0,"IsPaused":true,"PlayMethod":"Transcode"},
+           "NowPlayingItem":{"Name":"In Perpetuity","Type":"Episode","SeriesName":"Severance","ParentIndexNumber":1,"IndexNumber":3}},
+          {"UserName":"Diane","DeviceName":"iPad","Client":"Jellyfin Web"},
+          {"UserName":"","DeviceName":"","Client":"Kodi","NowPlayingItem":{"Name":"Song\u0007","Type":"Audio","Artists":["","Band"]},"TranscodingInfo":{}}
+        ]
+        """;
+    var streams = JellyfinWatch.ParseSessions(sessions);
+    Check("jellyfin: only sessions with something playing count; the app open on the menu (no NowPlayingItem) doesn't",
+        streams.Count == 3 && !streams.Any(s => s.Device == "iPad"));
+    Check("jellyfin: a film reads \"Name (year)\", with who, where and how far in",
+        streams[0] is { User: "Diane", Device: "Fire TV", Title: "Ex Machina (2015)", Paused: false, Transcoding: false, Fraction: 0.5 });
+    Check("jellyfin: an episode reads \"Series S1E3: Name\"; paused and transcoding are noticed; no length = no fraction",
+        streams[1] is { Title: "Severance S1E3: In Perpetuity", Paused: true, Transcoding: true, Fraction: null });
+    Check("jellyfin: music reads \"Artist - Song\" (stray control characters dropped); no user or device falls back to the app",
+        streams[2] is { Title: "Band - Song", Transcoding: true } && JellyfinWatch.Who(streams[2]) == "someone on Kodi");
+    Check("jellyfin: anything that isn't a list of sessions is refused",
+        ThrowsAny(() => JellyfinWatch.ParseSessions("""{"error":"x"}""")) && ThrowsAny(() => JellyfinWatch.ParseSessions("<html>")));
+    var at = new DateTime(2026, 11, 25, 21, 0, 0);
+    var watching = new JellyfinNow(true, streams.Take(1).ToList(), "", at.AddSeconds(-20));
+    var nobody = new JellyfinNow(true, Array.Empty<JellyfinStream>(), "", at.AddSeconds(-20));
+    Check("jellyfin: in words, for the warning before stopping it",
+        JellyfinWatch.CautionLine(watching, at) == "Right now: Diane on Fire TV is watching Ex Machina (2015)."
+        && JellyfinWatch.CautionLine(nobody, at) == "Right now nobody is watching (checked 20 s ago)."
+        && JellyfinWatch.CautionLine(JellyfinNow.Unknown, at) == ""
+        && JellyfinWatch.Summary(streams.Take(2).ToList()) == "2 are watching: Diane on Fire TV: Ex Machina (2015); Blue on Galaxy S21: Severance S1E3: In Perpetuity, paused");
+    var tasks = JellyfinWatch.Tasks(new JellyfinNow(true, streams, "", at)).ToList();
+    Check("jellyfin: Running now shows each stream with its title, who and where, and how far in",
+        tasks.Count == 3 && tasks[0] == new TaskInfo("Jellyfin", "Ex Machina (2015)", 0.5, "Diane on Fire TV", true)
+        && tasks[1].Detail == "Blue on Galaxy S21, paused, transcoding" && !JellyfinWatch.Tasks(JellyfinNow.Unknown).Any());
+    Check("jellyfin: watching keeps the PC awake (the screen may turn off); nobody watching, or not knowing, holds nothing",
+        JellyfinWatch.Busy(new JellyfinNow(true, streams, "", at)) is { NeedsScreen: false, Reason: "Diane, Blue and someone watching Jellyfin" }
+        && JellyfinWatch.Busy(nobody) == null && JellyfinWatch.Busy(JellyfinNow.Unknown) == null);
+    Check("jellyfin: the key goes in the header Jellyfin 10.11 reads, never in the address; paused films stay counted 15 minutes",
+        JellyfinWatch.AuthHeader("abc") == "MediaBrowser Token=\"abc\"" && JellyfinWatch.SessionsUrl(0) == "http://127.0.0.1:8096/Sessions?activeWithinSeconds=900"
+        && !JellyfinWatch.SessionsUrl(8920).Contains("key", StringComparison.OrdinalIgnoreCase));
+    Check("jellyfin: a pasted key that plainly isn't one is refused",
+        JellyfinWatch.KeyProblem("0123456789abcdef0123456789abcdef") == null && JellyfinWatch.KeyProblem("") != null
+        && JellyfinWatch.KeyProblem("hello") != null && JellyfinWatch.KeyProblem("0123456789abcdef 0123456789abcdef") != null);
+}
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 

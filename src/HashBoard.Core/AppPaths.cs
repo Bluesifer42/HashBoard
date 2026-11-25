@@ -132,6 +132,7 @@ public sealed class Settings
     public PhoneSettings Phone { get; set; } = new();
     public VoiceSettings Voice { get; set; } = new();
     public AgentSettings Agent { get; set; } = new();
+    public JellyfinSettings Jellyfin { get; set; } = new();
     /// <summary>Modules added (by id). A module's services and page are there only while it is added.</summary>
     public List<string> Modules { get; set; } = new();
     /// <summary>Modules the owner removed on purpose, so they are never added back by themselves.</summary>

@@ -275,7 +275,7 @@ public sealed class PhoneServer : IDisposable
                 state = ServiceRules.StateText(i.State),
                 light = i.State switch { ServiceState.Running => "ok", ServiceState.Crashed => "bad", ServiceState.Starting or ServiceState.Unhealthy or ServiceState.Stopping or ServiceState.Restarting => "warn", _ => "off" },
                 detail = ServiceRules.IsUp(i.State) && i.StartedAt is DateTime st && i.Detail.Length == 0 ? "up " + ServiceRules.Uptime(now - st) : i.Detail,
-                caution = i.Def.Caution.Trim(),
+                caution = _host.CautionFor(i),
                 paused = paused?.Services.Contains(i.Def.Id) == true && !ServiceRules.IsUp(i.State),
                 port = i.Def.TailnetHttps ? ServiceRules.Port(i.Def) : 0,     // it has its own HTTPS page on the tailnet
             }),
@@ -368,7 +368,9 @@ public sealed class PhoneServer : IDisposable
         if (rt == null) return Reply.Fail(404, "There is no service with that name.");
         var action = Str(j, "action");
         bool up = ServiceRules.IsUp(rt.State);
-        bool careful = !string.IsNullOrWhiteSpace(rt.Def.Caution);
+        if (action is "stop" or "restart" && up && !Flag(j, "confirmed") && MediaSetupService.JellyfinService(_host) == rt) await _host.Watching.RefreshAsync();
+        string caution = _host.CautionFor(rt);
+        bool careful = caution.Length > 0;
         string from = $"from your phone ({who.Name})";
         switch (action)
         {
@@ -382,7 +384,7 @@ public sealed class PhoneServer : IDisposable
             }
             case "stop" or "restart":
             {
-                if (careful && !Flag(j, "confirmed")) return Reply.Fail(409, $"{rt.Def.Name} has a caution note: {rt.Def.Caution.Trim()}");
+                if (careful && !Flag(j, "confirmed")) return Reply.Fail(409, $"{rt.Def.Name} has a caution note: {caution}");
                 if (action == "stop")
                 {
                     if (!up && rt.State != ServiceState.Restarting) return Reply.Of(new { ok = true, message = $"{rt.Def.Name} is not running." });
