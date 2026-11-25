@@ -144,8 +144,16 @@ public partial class SetupWindow : Window
             Confirm = q => Ui.Confirm(q),
             PickFile = (title, filter) => { var d = new OpenFileDialog { Title = title, Filter = filter }; return d.ShowDialog(this) == true ? d.FileName : null; },
         };
+        // Some fixes take a while (a service restart can take half a minute): show it's working, and keep the other
+        // buttons from starting a second fix meanwhile.
+        ChecksPanel.IsEnabled = false;
+        RecheckBtn.IsEnabled = false;
+        ActionError.Visibility = Visibility.Collapsed;
+        CheckedText.Text = act.Label + "...";
         try { error = await act.Run(ctx); }
         catch (Exception ex) { error = ex.Message; }
+        finally { ChecksPanel.IsEnabled = true; RecheckBtn.IsEnabled = true; }
+        CheckedText.Text = Guide.CheckedAt == default ? "" : $"checked at {Guide.CheckedAt:HH:mm:ss}";
         ActionError.Text = error ?? "";
         ActionError.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
         if (!act.Recheck) return;
