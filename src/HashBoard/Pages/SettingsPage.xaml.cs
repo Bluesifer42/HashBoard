@@ -304,7 +304,7 @@ public partial class SettingsPage : UserControl, IPage
         bool needPass = b.Passphrase != PassphraseStatus.Set;
         PassphraseBtn.Style = Ui.Style(needPass ? "BtnPrimary" : "BtnGhost");
         PassphraseBtn.Content = needPass ? "Set a passphrase" : "Change passphrase";
-        BackupNowBtn.Style = needPass ? Ui.Style("BtnGhost") : null;
+        BackupNowBtn.Style = Ui.Style(needPass ? "BtnGhost" : "BtnBase");     // never null: that drops the theme
     }
 
     void Autostart_Click(object sender, RoutedEventArgs e)

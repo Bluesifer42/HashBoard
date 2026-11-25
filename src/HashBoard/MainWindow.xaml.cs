@@ -1321,6 +1321,25 @@ public static class Snapshotter
                     mp.SetupPanel.Children.Count == MediaSetup.Rows(fakeReport).Count && mp.KeyText.Text.Contains("...WXYZ") && mp.ForgetKeyBtn.Visibility == Visibility.Visible);
                 for (int i = 0; i < 3; i++) { Pump(Task.Delay(1100)); mp.Refresh(); }
                 Check("media page: right now shows this PC's network and Jellyfin's load", mp.LoadPanel.Children.Count >= 1);
+                Check("media page: every button keeps the theme (a button whose style is cleared shows as a plain Windows button)",
+                    Descendants<Button>(mp).All(b => b.Style != null) && mp.SetupBtn.Style == Ui.Style("BtnPrimary"));
+                // A healthy setup: every rule in place, home network private, Tailscale on, Jellyfin answering.
+                var calm = new MediaReport
+                {
+                    JellyfinExe = @"D:\Jellyfin\jellyfin.exe", ServiceName = "jellyfin (test)", ServiceAutoStart = true, ServiceRunning = true,
+                    Answer = new JellyfinInfo("Home Media", "10.11.11", true), HashBoardAtSignIn = true,
+                    Networks = { new NetProfile("Home Wi-Fi", "Wi-Fi", 12, "Private") },
+                    Rules = MediaSetup.WantedRules(8096).Select(s => new FirewallRule(s.Name, true, "In", s.Tailnet ? "Domain,Private,Public" : "Private",
+                        s.Tailnet ? $"{MediaSetup.TailnetV4},{MediaSetup.TailnetV6}" : "LocalSubnet", s.Protocol, s.Port.ToString(), "Allow", "Any", MediaSetup.Group)).ToList(),
+                    Tailscale = new TailscaleState(true, true, "my-pc.tail1234.ts.net", "100.101.102.103", ""), LanAddresses = { "192.168.1.50" },
+                };
+                mp.ShowSetupReport(calm); mp.Refresh();
+                var calmBad = MediaSetup.Rows(calm).Where(r => r.State == SetupState.Bad).Select(r => r.Title).ToList();
+                Check("media page: with a healthy setup, Media setup is an ordinary themed button (not green, never unthemed)" + (calmBad.Count > 0 ? ": still flagged: " + string.Join("; ", calmBad) : ""),
+                    calmBad.Count == 0 && mp.SetupBtn.Style == Ui.Style("BtnBase"));
+                mp.ShowSetupReport(fakeReport); mp.Refresh();
+                Check("media page: and green again when something is badly wrong", mp.SetupBtn.Style == Ui.Style("BtnPrimary"));
+                mp.ShowSetupReport(fakeReport);
                 Shot("35-media-page");
                 mp.Scroller.ScrollToEnd(); Pump(Task.Delay(300));
                 Shot("36-media-page-end");
@@ -1355,6 +1374,17 @@ public static class Snapshotter
                 Check("who's watching: after that it doesn't send the key again until a new one is saved", sentKey == null);
                 watch.ForgetKey(); mp.Refresh();
                 Check("who's watching: Forget key removes it", !watch.HasKey && !File.Exists(keyFile) && host.Settings.Jellyfin.KeyHint == "" && mp.ForgetKeyBtn.Visibility != Visibility.Visible);
+
+                // Settings > Backup: the passphrase button is the green one until a passphrase is set; every button keeps the theme.
+                var sp = w.Page<SettingsPage>("settings");
+                w.Navigate("settings"); Pump(Task.Delay(200));
+                bool noPass = host.Backup.Passphrase != PassphraseStatus.Set;
+                Check("settings: with no passphrase, \"Set a passphrase\" is the green button and Back up now steps back",
+                    !noPass || (sp.PassphraseBtn.Style == Ui.Style("BtnPrimary") && (string)sp.PassphraseBtn.Content == "Set a passphrase" && sp.BackupNowBtn.Style == Ui.Style("BtnGhost")));
+                host.Backup.SetPassphrase("screen check passphrase, not a real one");
+                w.Navigate("home"); w.Navigate("settings"); Pump(Task.Delay(200));
+                Check("settings: once it is set, it reads \"Change passphrase\" and Back up now is an ordinary themed button; no button loses the theme",
+                    (string)sp.PassphraseBtn.Content == "Change passphrase" && sp.BackupNowBtn.Style == Ui.Style("BtnBase") && Descendants<Button>(sp).All(b => b.Style != null));
             }
             finally
             {

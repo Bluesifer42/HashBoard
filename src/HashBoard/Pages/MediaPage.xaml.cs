@@ -76,7 +76,7 @@ public partial class MediaPage : UserControl, IPage
               + (rt.StartedAt is DateTime st ? $", up {ServiceRules.Uptime(DateTime.Now - st)}" : "") + $"  ·  port {App.Host.Watching.JellyfinPort}  ·  service \"{rt.Def.Name}\""
             : $"Jellyfin is {ServiceRules.StateText(rt.State).ToLowerInvariant()}. Start it on the Services page (service \"{rt.Def.Name}\").";
         bool needsSetup = _report != null && MediaSetup.Rows(_report).Any(r => r.State == SetupState.Bad);
-        SetupBtn.Style = needsSetup ? Ui.Style("BtnPrimary") : null;
+        SetupBtn.Style = Ui.Style(needsSetup ? "BtnPrimary" : "BtnBase");     // never null: that drops the theme and shows a plain Windows button
     }
 
     void Open_Click(object sender, RoutedEventArgs e) => Ui.Open(App.Host.Watching.HomeUrl);
