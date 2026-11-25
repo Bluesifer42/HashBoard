@@ -83,6 +83,7 @@ public partial class App : Application
         string? snapDir = args.Get("snap");
         ScreenCheck = snapDir != null;
         if (snapDir != null) Snapshotter.PrepareFakeSessions();      // before anything loads: the real session store is never looked at
+        if (snapDir != null) StartMenu.FolderOverride = Path.Combine(AppPaths.DataDir, "start-menu-check");
         // Modules (app\modules\<id>\*.dll; --modules adds a test build's folder) load before anything that lists them.
         ModuleLoader.LoadAll(args.Get("modules"));
         if (snapDir != null) ModuleLoader.Add(new Snapshotter.SampleModule());
@@ -97,6 +98,12 @@ public partial class App : Application
         MainWindow = new MainWindow();
 
         if (snapDir != null) { Snapshotter.Run((MainWindow)MainWindow, snapDir); return; }
+        // The real copy keeps its Start menu shortcut (a test copy with --data leaves the Start menu alone).
+        if (args.Get("data") == null)
+        {
+            try { StartMenu.KeepCurrent(Host.Settings.StartMenu); }
+            catch (Exception ex) { Log.Write("start menu: " + ex.Message); }
+        }
         if (restoreFile != null)
         {
             var main = (MainWindow)MainWindow;

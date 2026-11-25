@@ -12,6 +12,7 @@
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Start HashBoard when Windows starts (hidden in the tray)" Click="Autostart_Click"/>
                     <CheckBox x:Name="CloseToTraySwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Closing the window keeps HashBoard running in the tray" Click="Setting_Click"/>
                     <CheckBox x:Name="StartMinSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Always open hidden in the tray" Click="Setting_Click"/>
+                    <CheckBox x:Name="StartMenuSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Show HashBoard in the Start menu (Windows search, and tools that look apps up by name, can find it)" Click="StartMenu_Click"/>
                     <TextBlock x:Name="RunError" Style="{StaticResource Error}" Visibility="Collapsed"/>
                 </StackPanel>
             </Border>

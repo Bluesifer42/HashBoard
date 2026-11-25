@@ -1357,7 +1357,7 @@ public static class Snapshotter
             for (int i = 0; i < 40 && !ServiceRules.IsUp(jrt.State); i++) Pump(Task.Delay(100));
             const string fakeJellyKey = "0123456789abcdef0123456789abWXYZ";
             const string fakeSessions = """
-                [{"UserName":"Diane","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
+                [{"UserName":"Sam","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
                   "NowPlayingItem":{"Name":"Ex Machina","Type":"Movie","ProductionYear":2015,"RunTimeTicks":60000000000}},
                  {"UserName":"Blue","DeviceName":"Galaxy S21","Client":"Jellyfin Android"}]
                 """;
@@ -1373,7 +1373,7 @@ public static class Snapshotter
             {
                 ["/Library/VirtualFolders"] = $$"""[{"Name":"Films","CollectionType":"movies","Locations":[{{J(filmsDir)}}]},{"Name":"Shows","CollectionType":"tvshows","Locations":[{{J(gone)}}]}]""",
                 ["/Items/Counts"] = """{"MovieCount":312,"SeriesCount":41,"EpisodeCount":2104}""",
-                ["/System/ActivityLog/Entries"] = $$"""{"Items":[{"Name":"Diane is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"{{DateTime.UtcNow.AddMinutes(-3):yyyy-MM-ddTHH:mm:ssZ}}"},{"Name":"Failed login try from 192.168.1.77","Type":"AuthenticationFailed","Date":"{{DateTime.UtcNow.AddMinutes(-1):yyyy-MM-ddTHH:mm:ssZ}}"}]}""",
+                ["/System/ActivityLog/Entries"] = $$"""{"Items":[{"Name":"Sam is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"{{DateTime.UtcNow.AddMinutes(-3):yyyy-MM-ddTHH:mm:ssZ}}"},{"Name":"Failed login try from 192.168.1.77","Type":"AuthenticationFailed","Date":"{{DateTime.UtcNow.AddMinutes(-1):yyyy-MM-ddTHH:mm:ssZ}}"}]}""",
                 ["/System/Info"] = $$"""{"ServerName":"Home Media","Version":"10.11.11","ProgramDataPath":{{J(jdata)}},"CachePath":"","LogPath":"","TranscodingTempPath":""}""",
             };
             string? sentKey = null;
@@ -1417,11 +1417,11 @@ public static class Snapshotter
                     host.Scheduler.Keys.Any(k => k.Name == WatchingService.KeyName && k.RotateEveryDays == 365));
                 var running = host.Tasks.Current(DateTime.Now).Where(t => t.Source == "Jellyfin").ToList();
                 Check("who's watching: the film shows under Running now (for the phone) with who and where; the app open on a menu doesn't",
-                    running.Count == 1 && running[0] is { Name: "Ex Machina (2015)", Detail: "Diane on Fire TV", Fraction: 0.5, Running: true });
+                    running.Count == 1 && running[0] is { Name: "Ex Machina (2015)", Detail: "Sam on Fire TV", Fraction: 0.5, Running: true });
                 w.Navigate("media"); Pump(Task.Delay(200));     // the sidebar is refreshed with the page
                 var playing = Descendants<TextBlock>(mp.PlayingPanel).Select(t => t.Text).ToList();
                 Check("media page: now playing shows the title, who, where and how it's sent, with a progress bar; the sidebar dot is on: " + string.Join(" | ", playing) + $" (rows {mp.PlayingPanel.Children.Count}, dot {w.MediaDot.Visibility})",
-                    playing.Contains("Ex Machina (2015)") && playing.Any(t => t.Contains("Diane on Fire TV") && t.Contains("Direct play")) && playing.Contains("50%")
+                    playing.Contains("Ex Machina (2015)") && playing.Any(t => t.Contains("Sam on Fire TV") && t.Contains("Direct play")) && playing.Contains("50%")
                     && mp.PlayingPanel.Children.Count == 1 && w.MediaDot.Visibility == Visibility.Visible);
                 Pump(mp.LoadLibraryNow());
                 Pump(mp.CountSizesNow()); Pump(Task.Delay(200));
@@ -1434,7 +1434,7 @@ public static class Snapshotter
                     && asked.Any(p => p.StartsWith("/Library/VirtualFolders")) && asked.Any(p => p.StartsWith("/System/ActivityLog/Entries")));
                 var activity = Descendants<TextBlock>(mp.ActivityPanel).ToList();
                 Check("media page: Jellyfin's recent activity, newest first, a failed sign-in in the warning colour",
-                    activity.Any(t => t.Text.StartsWith("Failed login") && t.Foreground == Ui.Res("Warn")) && activity.Any(t => t.Text.StartsWith("Diane is playing")));
+                    activity.Any(t => t.Text.StartsWith("Failed login") && t.Foreground == Ui.Res("Warn")) && activity.Any(t => t.Text.StartsWith("Sam is playing")));
                 Check("media page: the setup checks as a list (fixes are in Media setup), and the key's state",
                     mp.SetupPanel.Children.Count == MediaSetup.Rows(fakeReport).Count && mp.KeyText.Text.Contains("...WXYZ") && mp.ForgetKeyBtn.Visibility == Visibility.Visible);
                 for (int i = 0; i < 3; i++) { Pump(Task.Delay(1100)); mp.Refresh(); }
@@ -1466,13 +1466,13 @@ public static class Snapshotter
                 {
                     host.Guard.Check();
                     Check("who's watching: the busy guard keeps the PC awake while it plays (the screen may turn off): " + host.Guard.Reason,
-                        host.Guard.Hold != AwakeHold.None && host.Guard.Reason.Contains("Diane watching Jellyfin"));
+                        host.Guard.Hold != AwakeHold.None && host.Guard.Reason.Contains("Sam watching Jellyfin"));
                 }
                 var restart = host.HandleAsync(new IpcRequest { Args = new[] { "service", "restart", "jellyfin (test)" } }); Pump(restart);
                 Check("who's watching: hb service restart refuses without --yes and says who is watching, even with no caution note: " + restart.Result.Text,
-                    restart.Result.Code == 1 && restart.Result.Text.Contains("Right now: Diane on Fire TV is watching Ex Machina (2015)") && ServiceRules.IsUp(jrt.State));
+                    restart.Result.Code == 1 && restart.Result.Text.Contains("Right now: Sam on Fire TV is watching Ex Machina (2015)") && ServiceRules.IsUp(jrt.State));
                 var said = host.HandleAsync(new IpcRequest { Args = new[] { "media", "watching" } }); Pump(said);
-                Check("who's watching: hb media watching says who, what and how far in", said.Result.Code == 0 && said.Result.Text.Contains("Diane on Fire TV: Ex Machina (2015)  50%"));
+                Check("who's watching: hb media watching says who, what and how far in", said.Result.Code == 0 && said.Result.Text.Contains("Sam on Fire TV: Ex Machina (2015)  50%"));
 
                 answer = "[]";
                 Pump(watch.RefreshAsync());
@@ -1503,6 +1503,27 @@ public static class Snapshotter
                 w.Navigate("home"); w.Navigate("settings"); Pump(Task.Delay(200));
                 Check("settings: once it is set, it reads \"Change passphrase\" and Back up now is an ordinary themed button; no button loses the theme",
                     (string)sp.PassphraseBtn.Content == "Change passphrase" && sp.BackupNowBtn.Style == Ui.Style("BtnBase") && Descendants<Button>(sp).All(b => b.Style != null));
+
+                // Settings > Running: the Start menu shortcut (a throwaway folder here, never the real Start menu).
+                void Flip(CheckBox box, bool on) { box.IsChecked = on; box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+                bool safeFolder = StartMenu.Folder.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase);
+                Check("start menu: the screen check uses a throwaway folder, not the real Start menu", safeFolder);
+                if (safeFolder)
+                {
+                    Flip(sp.StartMenuSwitch, true);
+                    Check("start menu: switching it on writes a shortcut that opens this HashBoard",
+                        StartMenu.Present && string.Equals(Native.ShellLink.Target(StartMenu.ShortcutPath), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
+                        && host.Settings.StartMenu && sp.StartMenuSwitch.IsChecked == true);
+                    Native.ShellLink.Write(StartMenu.ShortcutPath, Path.Combine(AppPaths.DataDir, "moved-away", "HashBoard.exe"), "old");
+                    StartMenu.KeepCurrent(true);
+                    Check("start menu: a shortcut to a HashBoard that has moved is renewed at start",
+                        string.Equals(Native.ShellLink.Target(StartMenu.ShortcutPath), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase));
+                    Flip(sp.StartMenuSwitch, false);
+                    StartMenu.KeepCurrent(host.Settings.StartMenu);
+                    Check("start menu: switching it off removes it, and it stays off at the next start",
+                        !StartMenu.Present && !host.Settings.StartMenu && sp.StartMenuSwitch.IsChecked == false);
+                    Flip(sp.StartMenuSwitch, true);
+                }
             }
             finally
             {

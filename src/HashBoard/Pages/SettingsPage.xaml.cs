@@ -21,6 +21,7 @@ public partial class SettingsPage : UserControl, IPage
         var s = App.Host.Settings;
         CloseToTraySwitch.IsChecked = s.CloseToTray;
         StartMinSwitch.IsChecked = s.StartMinimized;
+        StartMenuSwitch.IsChecked = s.StartMenu && StartMenu.Present;
         foreach (var box in ToolBoxes()) box.IsChecked = s.Shows((string)box.Tag);
         VersionText.Text = $"HashBoard {AppHost.Version}";
         DataBox.Text = AppPaths.DataDir;
@@ -317,6 +318,24 @@ public partial class SettingsPage : UserControl, IPage
             RunError.Visibility = Visibility.Visible;
         }
         AutostartSwitch.IsChecked = Autostart.Enabled;
+    }
+
+    void StartMenu_Click(object sender, RoutedEventArgs e)
+    {
+        RunError.Visibility = Visibility.Collapsed;
+        bool on = StartMenuSwitch.IsChecked == true;
+        try
+        {
+            StartMenu.Set(on);
+            App.Host.Settings.StartMenu = on;
+            App.Host.SaveSettings();
+        }
+        catch (Exception ex)
+        {
+            RunError.Text = "Couldn't change the Start menu shortcut: " + ex.Message;
+            RunError.Visibility = Visibility.Visible;
+        }
+        StartMenuSwitch.IsChecked = StartMenu.Present;
     }
 
     void Setting_Click(object sender, RoutedEventArgs e)

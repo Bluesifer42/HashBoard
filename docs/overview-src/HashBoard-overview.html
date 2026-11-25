@@ -67,13 +67,14 @@
 <section class="cover">
   <div class="brand"><span class="hash">#</span><h1>HashBoard</h1></div>
   <div class="tagline">A control room for a one-person software studio, on one Windows PC and in your pocket.</div>
-  <div class="meta">Overview of version 0.13.8 · November 2026 · All screenshots show made-up test data, not real projects or accounts</div>
+  <div class="meta">Overview of version 0.17.2 · 25 November 2026 · All screenshots show made-up test data, not real projects or accounts</div>
 </section>
 
 <p class="lead">HashBoard is an always-on desktop app that sits on one PC and keeps track of everything that PC is doing for its
-owner: the servers and tools running on it, the AI coding agents working on different projects, the jobs that need the PC
-to stay awake, the API keys that are about to expire, and the small list of things that genuinely need a human at the
-keyboard. A matching dashboard on the owner's phone shows the same picture from anywhere, over a private network.</p>
+owner: the servers and tools running on it, the AI coding agents working on different projects, the home media server and
+who is watching it, the jobs that need the PC to stay awake, the API keys that are about to expire, and the small list of
+things that genuinely need a human at the keyboard. Extra tools plug in as modules from a signed store. A matching
+dashboard on the owner's phone shows the same picture from anywhere, over a private network.</p>
 
 <div class="questions">
   <div class="q"><b>What's running?</b><span>Servers, downloads and long jobs, and whether the PC will stay awake for them.</span></div>
@@ -92,6 +93,7 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
     <li>Long jobs fail when Windows decides the PC is idle and goes to sleep.</li>
     <li>Servers were started by hand or with a fussy process manager, and nobody could see them from a phone.</li>
     <li>API keys expire quietly and break things weeks later.</li>
+    <li>A home media server is fiddly to set up safely, and easy to restart while someone is halfway through a film.</li>
   </ul></div>
   <div class="box"><h3>What HashBoard does about them</h3><ul>
     <li>Finds each project's agent sessions and flags the ones waiting for you (only as much as you allow).</li>
@@ -99,6 +101,7 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
     <li>A "jiggler" keeps the PC awake for exactly as long as a job needs, and agents can ask for it.</li>
     <li>Runs your servers as managed services with logs, health checks and restarts, from the PC or the phone.</li>
     <li>Reminds you before keys are due, and keeps only the dates, never the keys.</li>
+    <li>Shows who is watching, warns before anything would interrupt them, and sets the server up with a few clicks.</li>
   </ul></div>
 </div>
 
@@ -107,12 +110,13 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
   <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6574"/></marker></defs>
   <rect x="250" y="20" width="260" height="170" rx="10" fill="#e8f6ef" stroke="#1f9d6b"/>
   <text x="380" y="44" text-anchor="middle" font-size="14" font-weight="700" fill="#161b22"># HashBoard (on the PC)</text>
-  <text x="380" y="68" text-anchor="middle" fill="#161b22">Window and tray icon</text>
-  <text x="380" y="88" text-anchor="middle" fill="#161b22">Projects · checklist · jiggler · keys</text>
-  <text x="380" y="108" text-anchor="middle" fill="#161b22">Service manager · scheduler · notes</text>
-  <text x="380" y="128" text-anchor="middle" fill="#161b22">Phone server (this PC only)</text>
-  <rect x="290" y="146" width="180" height="30" rx="6" fill="#fff" stroke="#9bd7bd"/>
-  <text x="380" y="166" text-anchor="middle" fill="#5b6574">Data folder + encrypted backup</text>
+  <text x="380" y="64" text-anchor="middle" fill="#161b22">Window and tray icon</text>
+  <text x="380" y="82" text-anchor="middle" fill="#161b22">Projects · checklist · jiggler · keys</text>
+  <text x="380" y="100" text-anchor="middle" fill="#161b22">Service manager · scheduler · notes · media</text>
+  <text x="380" y="118" text-anchor="middle" fill="#161b22">Modules (through the kit) · setup guides</text>
+  <text x="380" y="136" text-anchor="middle" fill="#161b22">Phone server (this PC only)</text>
+  <rect x="290" y="150" width="180" height="28" rx="6" fill="#fff" stroke="#9bd7bd"/>
+  <text x="380" y="169" text-anchor="middle" fill="#5b6574">Data folder + encrypted backup</text>
 
   <rect x="10" y="20" width="190" height="70" rx="10" fill="#f5f7f9" stroke="#cfd5dc"/>
   <text x="105" y="46" text-anchor="middle" font-weight="700" fill="#161b22">AI coding agents</text>
@@ -138,9 +142,13 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 <div class="cols">
   <div>
     <h3>The desktop app</h3>
-    <p>A native Windows app (C# and WPF on .NET 10) with a sidebar of tools. It can start with Windows, lives in the tray, remembers
-    where its window was, and keeps everything in plain files in its own data folder, which is backed up into a single
-    encrypted file (with an optional second copy). It uses no third-party libraries at all.</p>
+    <p>A native Windows app (C# and WPF on .NET 10) with a sidebar of tools. It can start with Windows, sits in the Start menu
+    and the tray, remembers where its window was, and keeps everything in plain files in its own data folder, which is
+    backed up into a single encrypted file (with an optional second copy). It uses no third-party libraries at all.</p>
+    <h3>Modules</h3>
+    <p>Tools that not everyone needs come as modules: separate builds that bring their own page, services, setup and
+    <code>hb</code> commands. They are built against a small, versioned "kit" rather than HashBoard's insides, so HashBoard
+    can change without breaking them, and they are installed from signed sources on the Modules page.</p>
     <h3>The <code>hb</code> command line</h3>
     <p>A small companion program that talks to the running app over a local channel. It's how AI agents take part: they add
     items to your checklist, file notes under a project, register their project, record API key dates, start or stop
@@ -211,8 +219,8 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
   <ul>
     <li>Nudges the mouse so Windows never decides the PC is idle mid-job: for a set time or until a time of day, and it can stop the moment someone really uses the PC.</li>
     <li>Agents attach to it while they work: the first one starts it and the last one to leave stops it, but a run you started yourself is never stopped by an agent.</li>
-    <li>Night mode covers the screens with a black "terminal" that types out a short story, so the desktop isn't on show while work carries on. You choose which screens it covers.</li>
-    <li>A "busy guard" keeps the PC awake while downloads are still writing, even with the jiggler off.</li>
+    <li>Night mode covers the screens with a black "terminal" that types out a short story, so the desktop isn't on show while work carries on. You choose which screens it covers, and an agent can switch it off for a moment to look at the screen.</li>
+    <li>A "busy guard" keeps the PC awake while downloads are still writing or a film is playing, even with the jiggler off.</li>
   </ul>
   <div class="pair">
     <div><img class="shot" src="pdf-img/jiggler-c.png"><div class="cap">Running, with 7 h 59 min to go.</div></div>
@@ -241,9 +249,36 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 </div>
 
 <div class="feature">
+  <div class="head"><h3>Media</h3><span class="tag">the home media server</span></div>
+  <ul>
+    <li>For a Jellyfin media server run as one of HashBoard's services: who is watching what, on which device, how far in, and whether it's playing directly or being converted.</li>
+    <li>This PC's network traffic, split between the home network and the private Tailscale one, and how hard Jellyfin and its converter are working.</li>
+    <li>The library (films, shows, episodes, folder sizes, free space) and Jellyfin's recent activity, with failed sign-ins picked out.</li>
+    <li>Stopping, restarting or pausing anything says first who is watching right now, from the PC, the phone or an agent.</li>
+    <li>A setup guide checks the firewall (home network and Tailscale only), start-up and the phone apps, and fixes what it can with one Windows prompt.</li>
+  </ul>
+  <img class="shot" src="pdf-img/media-c.png">
+  <div class="cap">The Media page with one person watching.</div>
+</div>
+
+<div class="feature">
+  <div class="head"><h3>Modules and setup guides</h3><span class="tag">add only what you use</span></div>
+  <ul>
+    <li>The Modules page has Browse, Installed, Updates and Sources. A source is a list signed by its publisher; HashBoard remembers the publisher's key the first time you trust it and checks every package's size and fingerprint against the signed list.</li>
+    <li>Installs, updates, roll-backs and removals take effect at the next start, and HashBoard offers to restart and come back exactly as it was. Agents can list and check modules, but only you install them.</li>
+    <li>A module can bring a setup guide: checks with "Fix it" buttons, numbered steps with Copy buttons for anything done in another app, and a single Windows prompt for changes that need an administrator. The Media setup uses the same guide.</li>
+    <li>Two modules so far: <b>Discs</b> rips your own DVDs and Blu-rays into the media library with MakeMKV, and <b>Archivist</b> is a downloader whose searches and downloads only ever go through a VPN, and wait when it's off.</li>
+  </ul>
+  <div class="pair">
+    <div><img class="shot" src="pdf-img/modules-c.png"><div class="cap">Installed modules and what each one adds; a restart is offered once a change is ready.</div></div>
+    <div><img class="shot" src="pdf-img/setup-c.png"><div class="cap">A setup guide (Media's): what's done, what's left, and what needs the one Windows prompt.</div></div>
+  </div>
+</div>
+
+<div class="feature">
   <div class="head"><h3>The phone dashboard</h3><span class="tag">the same picture, from anywhere</span></div>
   <ul>
-    <li><b>Running now:</b> downloads and other jobs with progress bars, speed and time left, and how they ended.</li>
+    <li><b>Running now:</b> downloads, disc rips and other jobs with progress bars, speed and time left, how they ended, and who's watching the media server.</li>
     <li><b>Jiggler:</b> start it, move its end time, switch night mode, stop it.</li>
     <li><b>For you:</b> tap an item to read its reason and steps before you're back.</li>
     <li><b>Projects:</b> state, next step, quiet warnings, and "Wake" to nudge a project's agent.</li>
@@ -257,12 +292,12 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 </div>
 
 <div class="feature">
-  <div class="head"><h3>Settings, backup and add-ons</h3><span class="tag">app-wide things</span></div>
+  <div class="head"><h3>Settings and backup</h3><span class="tag">app-wide things</span></div>
   <ul>
+    <li>Start with Windows, keep running in the tray, and a Start menu entry so Windows search (and anything that looks an app up by name) finds it.</li>
     <li>Choose which tools appear in the sidebar. A hidden tool keeps working, so agents can still use it.</li>
     <li>Automatic encrypted backups of everything HashBoard keeps, to a folder of your choice and an optional second place, with a one-step restore. The data folder itself can be moved.</li>
     <li>Pair and remove phones, and manage the optional built-in agent (its own API key, a monthly spending cap).</li>
-    <li>Add-ons ("modules") bring their own page and services, and can be removed and added back with their settings intact.</li>
   </ul>
 </div>
 
@@ -271,7 +306,9 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 <table>
   <tr><th>Area</th><th>How it's handled</th></tr>
   <tr><td>Agent chats</td><td>Three levels per project: <b>Nothing</b> (the default: only file names, sizes and dates), <b>Track</b> (each session's title and whether it's waiting for you), and <b>Let the dashboard agent read them</b>. Message text, prompts and tool results are never read below the top level. Lowering a level takes effect at once; raising it needs your explicit yes.</td></tr>
-  <tr><td>API keys</td><td>The Keys page holds dates and places only. The keys HashBoard itself uses (for its built-in agent and for voice notes) are encrypted with Windows' own protection and never shown again.</td></tr>
+  <tr><td>API keys</td><td>The Keys page holds dates and places only. The keys HashBoard itself uses (for its built-in agent, voice notes and the media server) are encrypted with Windows' own protection and never shown again.</td></tr>
+  <tr><td>Media server</td><td>HashBoard only reads from Jellyfin. What's playing and who is watching appear on your own screens, never in HashBoard's log, which records counts only.</td></tr>
+  <tr><td>Modules</td><td>Installed only by the owner, only from sources the owner trusts, and only when the package matches its signed size and fingerprint. A module sees HashBoard through the kit, not its insides.</td></tr>
   <tr><td>Network</td><td>Everything listens on the PC itself. The phone reaches it only over the private Tailscale network, on paired devices, never the open internet.</td></tr>
   <tr><td>Agents</td><td>Agents can add, report and ask, but changes that affect who sees what, or that could disrupt someone (an "ask before starting" service, a caution note) need the owner's yes.</td></tr>
   <tr><td>Your data</td><td>Plain files on your own PC, encrypted backups, removed checklist items kept in a trash folder, and no audio stored from voice notes.</td></tr>
@@ -279,8 +316,8 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 
 <h2><span class="n">5</span>How it's built and checked</h2>
 <ul>
-  <li>Built in C# for Windows on .NET 10, as four parts: the core logic, the desktop app, the <code>hb</code> command line, and the tests. No third-party packages.</li>
-  <li>Every update runs 327 automated logic checks, and a screen check that drives the real window with made-up data through 133 more (pairing a phone, saving keys, running a fake download, and so on). It takes the screenshots in this document as it goes.</li>
+  <li>Built in C# for Windows on .NET 10, as five parts: the core logic, the desktop app, the module kit, the <code>hb</code> command line, and the tests. No third-party packages. Modules live in their own projects and build against the kit alone.</li>
+  <li>Every update runs 357 automated logic checks, and a screen check that drives the real window with made-up data through 176 more (pairing a phone, saving keys, a pretend film playing, a pretend disc rip, and so on), 203 with the Discs and Archivist modules loaded. It takes the screenshots in this document as it goes.</li>
   <li>The update script builds into a staging folder first and swaps it in, so a failed build can't break the installed copy. Running services and the jiggler carry on through the update.</li>
 </ul>
 
@@ -288,7 +325,7 @@ keyboard. A matching dashboard on the owner's phone shows the same picture from 
 <ul>
   <li><b>Catch-up agent:</b> a short "what changed" summary per project, written by a model, for projects that allow it, with token and spending caps.</li>
   <li><b>Quick commands:</b> typed shortcuts like "timer 10 min" or "start the admin server", with the same rules as everything else.</li>
-  <li><b>A secure mode</b> for the jiggler that locks the PC while background jobs run.</li>
+  <li><b>The official module source</b> published online, so other people can install the public modules.</li>
   <li><b>Wider use:</b> support for other agent tools, an importer for existing process-manager setups, and a public build.</li>
 </ul>
 

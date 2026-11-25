@@ -1282,11 +1282,11 @@ Ok.
 {
     const string sessions = """
         [
-          {"UserName":"Diane","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
+          {"UserName":"Sam","DeviceName":"Fire TV","Client":"Android TV","PlayState":{"PositionTicks":30000000000,"IsPaused":false,"PlayMethod":"DirectPlay"},
            "NowPlayingItem":{"Name":"Ex Machina","Type":"Movie","ProductionYear":2015,"RunTimeTicks":60000000000}},
-          {"UserName":"Blue","DeviceName":"Galaxy S21","Client":"Jellyfin Android","PlayState":{"PositionTicks":0,"IsPaused":true,"PlayMethod":"Transcode"},
+          {"UserName":"Alex","DeviceName":"Galaxy S21","Client":"Jellyfin Android","PlayState":{"PositionTicks":0,"IsPaused":true,"PlayMethod":"Transcode"},
            "NowPlayingItem":{"Name":"In Perpetuity","Type":"Episode","SeriesName":"Severance","ParentIndexNumber":1,"IndexNumber":3}},
-          {"UserName":"Diane","DeviceName":"iPad","Client":"Jellyfin Web"},
+          {"UserName":"Sam","DeviceName":"iPad","Client":"Jellyfin Web"},
           {"UserName":"","DeviceName":"","Client":"Kodi","NowPlayingItem":{"Name":"Song\u0007","Type":"Audio","Artists":["","Band"]},"TranscodingInfo":{}}
         ]
         """;
@@ -1294,7 +1294,7 @@ Ok.
     Check("jellyfin: only sessions with something playing count; the app open on the menu (no NowPlayingItem) doesn't",
         streams.Count == 3 && !streams.Any(s => s.Device == "iPad"));
     Check("jellyfin: a film reads \"Name (year)\", with who, where and how far in",
-        streams[0] is { User: "Diane", Device: "Fire TV", Title: "Ex Machina (2015)", Paused: false, Transcoding: false, Fraction: 0.5 });
+        streams[0] is { User: "Sam", Device: "Fire TV", Title: "Ex Machina (2015)", Paused: false, Transcoding: false, Fraction: 0.5 });
     Check("jellyfin: an episode reads \"Series S1E3: Name\"; paused and transcoding are noticed; no length = no fraction",
         streams[1] is { Title: "Severance S1E3: In Perpetuity", Paused: true, Transcoding: true, Fraction: null });
     Check("jellyfin: music reads \"Artist - Song\" (stray control characters dropped); no user or device falls back to the app",
@@ -1305,16 +1305,16 @@ Ok.
     var watching = new JellyfinNow(true, streams.Take(1).ToList(), "", at.AddSeconds(-20));
     var nobody = new JellyfinNow(true, Array.Empty<JellyfinStream>(), "", at.AddSeconds(-20));
     Check("jellyfin: in words, for the warning before stopping it",
-        JellyfinWatch.CautionLine(watching, at) == "Right now: Diane on Fire TV is watching Ex Machina (2015)."
+        JellyfinWatch.CautionLine(watching, at) == "Right now: Sam on Fire TV is watching Ex Machina (2015)."
         && JellyfinWatch.CautionLine(nobody, at) == "Right now nobody is watching (checked 20 s ago)."
         && JellyfinWatch.CautionLine(JellyfinNow.Unknown, at) == ""
-        && JellyfinWatch.Summary(streams.Take(2).ToList()) == "2 are watching: Diane on Fire TV: Ex Machina (2015); Blue on Galaxy S21: Severance S1E3: In Perpetuity, paused");
+        && JellyfinWatch.Summary(streams.Take(2).ToList()) == "2 are watching: Sam on Fire TV: Ex Machina (2015); Alex on Galaxy S21: Severance S1E3: In Perpetuity, paused");
     var tasks = JellyfinWatch.Tasks(new JellyfinNow(true, streams, "", at)).ToList();
     Check("jellyfin: Running now shows each stream with its title, who and where, and how far in",
-        tasks.Count == 3 && tasks[0] == new TaskInfo("Jellyfin", "Ex Machina (2015)", 0.5, "Diane on Fire TV", true)
-        && tasks[1].Detail == "Blue on Galaxy S21, paused, transcoding" && !JellyfinWatch.Tasks(JellyfinNow.Unknown).Any());
+        tasks.Count == 3 && tasks[0] == new TaskInfo("Jellyfin", "Ex Machina (2015)", 0.5, "Sam on Fire TV", true)
+        && tasks[1].Detail == "Alex on Galaxy S21, paused, transcoding" && !JellyfinWatch.Tasks(JellyfinNow.Unknown).Any());
     Check("jellyfin: watching keeps the PC awake (the screen may turn off); nobody watching, or not knowing, holds nothing",
-        JellyfinWatch.Busy(new JellyfinNow(true, streams, "", at)) is { NeedsScreen: false, Reason: "Diane, Blue and someone watching Jellyfin" }
+        JellyfinWatch.Busy(new JellyfinNow(true, streams, "", at)) is { NeedsScreen: false, Reason: "Sam, Alex and someone watching Jellyfin" }
         && JellyfinWatch.Busy(nobody) == null && JellyfinWatch.Busy(JellyfinNow.Unknown) == null);
     Check("jellyfin: the key goes in the header Jellyfin 10.11 reads, never in the address; paused films stay counted 15 minutes",
         JellyfinWatch.AuthHeader("abc") == "MediaBrowser Token=\"abc\"" && JellyfinWatch.SessionsUrl(0) == "http://127.0.0.1:8096/Sessions?activeWithinSeconds=900"
@@ -1335,7 +1335,7 @@ Ok.
     Check("jellyfin: what's in it, in words, leaving out what there's none of",
         counts.SequenceEqual(new (string, long)[] { ("films", 312), ("show", 1), ("episodes", 2104), ("albums", 5) }));
     var log = JellyfinWatch.ParseActivity("""
-        {"Items":[{"Name":"Diane is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"2026-11-25T02:03:29.12Z","Severity":"Information"},
+        {"Items":[{"Name":"Sam is playing Ex Machina on Fire TV","Type":"VideoPlayback","Date":"2026-11-25T02:03:29.12Z","Severity":"Information"},
                   {"Name":"Failed login try from 192.168.1.77","Type":"AuthenticationFailed","Date":"2026-11-25T03:00:00Z","Severity":"Information"},
                   {"Name":"no date","Type":"x"}],"TotalRecordCount":3}
         """);

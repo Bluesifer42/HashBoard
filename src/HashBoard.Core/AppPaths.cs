@@ -124,6 +124,8 @@ public sealed class Settings
 {
     public bool CloseToTray { get; set; } = true;
     public bool StartMinimized { get; set; }
+    /// <summary>Keep a HashBoard shortcut in this user's Start menu (put back at start while on).</summary>
+    public bool StartMenu { get; set; } = true;
     /// <summary>Key reminders are held back until this hour, so nothing pings at midnight.</summary>
     public int KeyReminderHour { get; set; } = 9;
     public JigglerPrefs Jiggler { get; set; } = new();

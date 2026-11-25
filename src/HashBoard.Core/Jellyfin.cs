@@ -99,7 +99,7 @@ public static class JellyfinWatch
         return Cut(type.Equals("Movie", StringComparison.OrdinalIgnoreCase) && Long(item, "ProductionYear") is long y && y > 1800 ? $"{name} ({y})" : name, 120);
     }
 
-    /// <summary>"Diane on Fire TV", "someone on Fire TV", "Diane".</summary>
+    /// <summary>"Sam on Fire TV", "someone on Fire TV", "Sam".</summary>
     public static string Who(JellyfinStream s)
     {
         string user = s.User.Length > 0 ? s.User : "someone";
@@ -107,7 +107,7 @@ public static class JellyfinWatch
         return device.Length > 0 ? $"{user} on {device}" : user;
     }
 
-    /// <summary>One line for a person: "Diane on Fire TV: Ex Machina (2015), paused".</summary>
+    /// <summary>One line for a person: "Sam on Fire TV: Ex Machina (2015), paused".</summary>
     public static string Line(JellyfinStream s) => $"{Who(s)}: {s.Title}{(s.Paused ? ", paused" : "")}";
 
     /// <summary>"Nobody is watching", or who is watching what.</summary>

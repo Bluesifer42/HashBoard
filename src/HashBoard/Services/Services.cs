@@ -355,6 +355,39 @@ public static class Autostart
     }
 }
 
+/// <summary>
+/// HashBoard in the Start menu: a per-user shortcut, so Windows search finds it, and so do tools that look an app up by its
+/// Start menu name (such as an agent asking to control the screen). On by default; the switch is in Settings.
+/// </summary>
+public static class StartMenu
+{
+    /// <summary>The screen check points this at a throwaway folder, so it never touches the real Start menu.</summary>
+    public static string? FolderOverride { get; set; }
+    public static string Folder => FolderOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+    public static string ShortcutPath => Path.Combine(Folder, "HashBoard.lnk");
+
+    public static bool Present => File.Exists(ShortcutPath);
+
+    public static void Set(bool on)
+    {
+        if (on) Native.ShellLink.Write(ShortcutPath, Environment.ProcessPath!, "HashBoard: what's running, what needs you, and each project's agents");
+        else if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath);
+    }
+
+    /// <summary>
+    /// At start: while the setting is on, puts the shortcut back if it is missing or opens a program that is no longer
+    /// there (HashBoard moved). One that opens another HashBoard that still exists is left alone.
+    /// </summary>
+    public static void KeepCurrent(bool wanted)
+    {
+        if (!wanted) return;
+        string? target = Native.ShellLink.Target(ShortcutPath);
+        if (target != null && File.Exists(target)) return;
+        Set(true);
+        Log.Write(target == null ? "start menu: shortcut added" : "start menu: shortcut pointed at a missing program; renewed");
+    }
+}
+
 /// <summary>Listens for the "hb" command. Each request is answered on the UI thread by the handler it is given.</summary>
 public sealed class PipeServer : IDisposable
 {
