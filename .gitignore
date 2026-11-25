@@ -3,3 +3,5 @@ obj/
 app/
 *.user
 .vs/
+# HashBoard's inbox for dropped files
+_inbox/
