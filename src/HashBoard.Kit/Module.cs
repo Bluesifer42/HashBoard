@@ -129,7 +129,7 @@ public sealed class ModuleManifest
     public string Glyph { get; set; } = "";
     /// <summary>The owner's own: never in a public source.</summary>
     public bool Private { get; set; }
-    /// <summary>What it adds, in words for the store: "a sidebar page", "hb archivist ...", "the torrent-mover-web service".</summary>
+    /// <summary>What it adds, in words for the store: "a sidebar page", "hb archivist ...", "the archivist service".</summary>
     public List<string> Adds { get; set; } = new();
     /// <summary>What changed in this version (newest first, a line each).</summary>
     public List<string> Changes { get; set; } = new();
