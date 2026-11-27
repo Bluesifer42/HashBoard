@@ -35,8 +35,7 @@ public sealed class NightOverlay : Window, INightSurface
     readonly Grid _root = new() { Background = System.Windows.Media.Brushes.Black };
     readonly ScrollViewer _scroll;
     readonly StackPanel _dialog = new();
-    StackPanel _panel;
-    int _maxLines = 300;
+    const int MaxLines = 300;
     double _fontSize = 18;
     TextBlock? _mapBase, _mapOver;
 
@@ -46,7 +45,7 @@ public sealed class NightOverlay : Window, INightSurface
     public double Aspect => Bounds.Height == 0 ? 1 : Bounds.Width / (double)Bounds.Height;
     public int Cols { get; private set; } = 120;
     public FrameworkElement RootElement => _root;
-    public int LineCount => _dialog.Children.Count + (ReferenceEquals(_panel, _dialog) ? 0 : _panel.Children.Count);
+    public int LineCount => _dialog.Children.Count;
     public bool InMap => _mapBase != null;
 
     public NightOverlay(System.Drawing.Rectangle bounds, bool isPrimary, bool offScreen)
@@ -68,7 +67,6 @@ public sealed class NightOverlay : Window, INightSurface
         Width = bounds.Width;
         Height = bounds.Height;
 
-        _panel = _dialog;
         _scroll = new ScrollViewer
         {
             Background = System.Windows.Media.Brushes.Transparent,
@@ -121,8 +119,6 @@ public sealed class NightOverlay : Window, INightSurface
         _fontSize = font;
         Cols = (int)Math.Floor((w - 2 * hm) / (font * 0.55));       // Consolas is about 0.55em wide
         foreach (var child in _dialog.Children.OfType<TextBlock>()) child.FontSize = font;
-        if (!ReferenceEquals(_panel, _dialog))
-            foreach (var child in _panel.Children.OfType<TextBlock>()) child.FontSize = font;
     }
 
     // ------------------------------------------------------------ INightSurface
@@ -135,8 +131,9 @@ public sealed class NightOverlay : Window, INightSurface
             Margin = new Thickness(0, 0, 0, Math.Round(_fontSize / 3)),
             Foreground = Paint(color switch { NightColor.Dialog => "#33ff66", NightColor.User => "#7ee0e0", _ => "#5fae5f" }),
         };
-        while (_panel.Children.Count >= _maxLines) _panel.Children.RemoveAt(0);
-        _panel.Children.Add(tb);
+        if (_mapBase != null) return tb;        // the map view shows only the map; a stray line is never drawn
+        while (_dialog.Children.Count >= MaxLines) _dialog.Children.RemoveAt(0);
+        _dialog.Children.Add(tb);
         return tb;
     }
 
@@ -150,37 +147,27 @@ public sealed class NightOverlay : Window, INightSurface
         {
             _scroll.Content = _dialog;
             _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
-            _panel = _dialog;
-            _maxLines = 300;
             _mapBase = _mapOver = null;
         }
         _dialog.Children.Clear();
     }
 
-    /// <summary>The map view: two stacked monospace layers scaled to fit the screen, with a six-line log underneath.</summary>
+    /// <summary>
+    /// The map view: two stacked monospace layers scaled to fill the screen, and nothing else - no text
+    /// underneath, so the map is sized once and never shrinks while the story plays.
+    /// </summary>
     public void EnterMap()
     {
         if (_mapBase != null) return;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;       // so the map gets a real height to fit
-        var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         TextBlock Layer(string hex) => new() { FontFamily = Mono, FontSize = 16, TextWrapping = TextWrapping.NoWrap, Foreground = Paint(hex) };
         _mapBase = Layer("#2f9e4f");
         _mapOver = Layer("#c8ffd4");
         var layers = new Grid();
         layers.Children.Add(_mapBase);
         layers.Children.Add(_mapOver);
-        var box = new Viewbox { Stretch = Stretch.Uniform, Child = layers };
-        var log = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
-        Grid.SetRow(box, 0);
-        Grid.SetRow(log, 1);
-        grid.Children.Add(box);
-        grid.Children.Add(log);
         _dialog.Children.Clear();
-        _panel = log;
-        _maxLines = 6;
-        _scroll.Content = grid;
+        _scroll.Content = new Viewbox { Stretch = Stretch.Uniform, Child = layers };
     }
 
     public void SetMap(string baseText, string overText)

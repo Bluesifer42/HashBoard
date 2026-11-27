@@ -343,7 +343,13 @@ director.Start(clock);
 Run(director, 1);
 Check("two screens: the show finishes", director.StoriesFinished == 1);
 Check("...the map plays on the landscape screen, the console on the other", land.MapEntered && !port.MapEntered && port.History.Contains("[SYS] console sees it"));
-Check("...the console waited for the map's signal", port.FirstSeen["[SYS] console sees it"] >= land.FirstSeen["[SYS] launch"].AddSeconds(-0.2));
+// The map track signals 1.5 s after its map is drawn (the map's own beat), so the console can't speak before then.
+Check("...the console waited for the map's signal", port.FirstSeen["[SYS] console sees it"] >= land.MapEnteredAt.AddSeconds(1.3));
+Check("...the map screen shows only the map: its line was never drawn", land.LinesAdded == 0 && land.History.Count == 0);
+// "launch" (instant) is followed by a 2.5-6 s beat before the strike and the HI text, as if it had been shown.
+int hiAt = land.MapBases.FindIndex(b => b.StartsWith("HI"));
+Check("...but the hidden line still took its time, so the map keeps the story's pace",
+    hiAt >= 0 && land.MapAt[hiAt] >= land.MapEnteredAt.AddSeconds(1.5 + 2.5 - 0.1));
 Check("...markers drawn bright over the dim map; the strike left an X", land.MapOvers.Any(o => o.Contains('B')) && land.MapBases[^1].Split('\n')[1].Contains('X'));
 Check("...the moving marker left a trail of dots behind it", land.MapBases.Any(b => b.Contains('·')));
 Check("...text was written onto the map", land.MapBases[^1].StartsWith("HI"));
@@ -1447,14 +1453,16 @@ sealed class FakeSurface : INightSurface
     public List<string> History = new();
     public Dictionary<string, DateTime> FirstSeen = new();
     public List<string> MapBases = new(), MapOvers = new();
+    public List<DateTime> MapAt = new();
     public bool MapEntered;
-    public int Clears;
-    public object AddLine(NightColor color, bool wrap) => new object();
+    public DateTime MapEnteredAt;
+    public int Clears, LinesAdded;
+    public object AddLine(NightColor color, bool wrap) { LinesAdded++; return new object(); }
     public void SetText(object line, string text) { History.Add(text); FirstSeen.TryAdd(text, Now); }
     public void ScrollToBottom() { }
     public void Clear() => Clears++;
-    public void EnterMap() => MapEntered = true;
-    public void SetMap(string baseText, string overText) { MapBases.Add(baseText); MapOvers.Add(overText); }
+    public void EnterMap() { MapEntered = true; MapEnteredAt = Now; }
+    public void SetMap(string baseText, string overText) { MapBases.Add(baseText); MapOvers.Add(overText); MapAt.Add(Now); }
 }
 
 sealed class FakeWatch : IInputWatch

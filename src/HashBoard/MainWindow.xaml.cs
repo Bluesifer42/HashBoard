@@ -574,6 +574,7 @@ public static class Snapshotter
             ShotOf(mapScreen.RootElement, "13-night-map-screen");
             ShotOf(consoleScreen.RootElement, "14-night-console-screen");
             Check($"night mode: \"{pair.Name}\" put its map on the landscape screen and its console on the portrait one", mapScreen.InMap && !consoleScreen.InMap && consoleScreen.LineCount > 0);
+            Check("night mode: the map screen shows only the map (no text under it)", mapScreen.LineCount == 0);
             foreach (var o in two) o.Close();
         }
         Check("night mode follows the jiggler's setting (and is not showing now)", !host.Night.Active);

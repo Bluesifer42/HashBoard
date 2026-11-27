@@ -264,7 +264,7 @@ public interface INightSurface
     void ScrollToBottom();
     /// <summary>Wipes the screen back to an empty conversation (leaving map view if it was showing).</summary>
     void Clear();
-    /// <summary>Switches to the map view: a scaled drawing with a short log underneath. Later lines go to that log.</summary>
+    /// <summary>Switches to the map view: a scaled drawing filling the screen. The player draws no lines there.</summary>
     void EnterMap();
     /// <summary>The map as two layers of text: the dim drawing and the bright markers on top.</summary>
     void SetMap(string baseText, string overText);
@@ -559,21 +559,27 @@ public sealed class NightDirector
                     int width = step.Width;
                     int maxCells = lane.Surface.Cols - step.Label.Length - 10;
                     if (maxCells < width) width = Math.Max(8, maxCells);
-                    var line = lane.Surface.AddLine(NightColor.Bar, wrap: false);
+                    // A map screen shows only the map: the bar still takes its time, but nothing is drawn.
+                    var line = lane.Map != null ? null : lane.Surface.AddLine(NightColor.Bar, wrap: false);
                     string empty = new string(Shade, width);
-                    lane.Surface.SetText(line, step.Label.Length > 0 ? $"{step.Label}  [{empty}]   0%" : $"[{empty}]   0%");
+                    if (line != null) lane.Surface.SetText(line, step.Label.Length > 0 ? $"{step.Label}  [{empty}]   0%" : $"[{empty}]   0%");
                     lane.Bar = new BarState { Line = line, Mode = step.Mode, Width = width, Seconds = step.Seconds, Label = step.Label, StartedAt = now };
                     return;
                 }
                 case NightStepType.Line:
                 {
                     string prefix = PrefixOf(step.Speaker);
-                    var line = lane.Surface.AddLine(ColorOf(step.Speaker), wrap: true);
-                    lane.Surface.SetText(line, prefix);
+                    // A map screen shows only the map, so the map never shrinks to make room for text. Its
+                    // lines are still "typed" in the background and take the same time, so both screens stay in step.
+                    var line = lane.Map != null ? null : lane.Surface.AddLine(ColorOf(step.Speaker), wrap: true);
+                    if (line != null) lane.Surface.SetText(line, prefix);
                     if (step.Speed == "instant")
                     {
-                        lane.Surface.SetText(line, prefix + step.Text);
-                        lane.Surface.ScrollToBottom();
+                        if (line != null)
+                        {
+                            lane.Surface.SetText(line, prefix + step.Text);
+                            lane.Surface.ScrollToBottom();
+                        }
                         lane.CurrentLine = null;
                         lane.PauseUntil = now.AddSeconds(Between(2.5, 6.0));
                         return;
