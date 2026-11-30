@@ -1598,10 +1598,33 @@ Ok.
         try { File.Delete(firstPath); } catch { }
         fake.Connected = false; vc2.Refresh();
 
+        // "done": off straight after the short grace, unless something else still needs it
+        offset += TimeSpan.FromMinutes(10);
+        var vd = Make(); vd.Refresh();
+        int connectsBefore = fake.Connects;
+        Check("vpn done: a grab switches it on", vd.NeedAsync("of-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected);
+        vd.Done("of-hub");
+        Check("vpn done: the note says it's finishing", vd.AutoNote().StartsWith("Finished"));
+        offset += VpnController.DoneGrace + TimeSpan.FromSeconds(2); vd.Tick();
+        Check("vpn done: off about 20 s after the last job said it was done (not after the 5 min linger)", !fake.Connected);
+        Check("vpn done: the next job can switch it straight back on (no one-minute wait after a good connect)",
+            vd.NeedAsync("of-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected && fake.Connects == connectsBefore + 2);
+        vd.Wanted("Jackett"); vd.Done("of-hub");
+        offset += VpnController.DoneGrace + TimeSpan.FromSeconds(2); vd.Tick();
+        Check("vpn done: kept on while something else (Jackett) still needs it", fake.Connected);
+        offset += TimeSpan.FromMinutes(6); vd.Tick();
+        Check("vpn done: ...which falls back on the linger", !fake.Connected);
+        open = 1; vd.NeedAsync("grab", TimeSpan.FromSeconds(10)).Wait(); vd.Done("grab");
+        offset += TimeSpan.FromMinutes(1); vd.Tick();
+        Check("vpn done: an open connection through the route still keeps it on", fake.Connected);
+        open = 0; vd.Tick();
+        Check("vpn done: ...until it closes", !fake.Connected);
+
         // no location, or no VPN at all
         vs.Location = ""; offset += TimeSpan.FromMinutes(10);
+        int connectsNoLoc = fake.Connects;
         var noLoc = vc2.NeedAsync("Jackett", TimeSpan.FromSeconds(8)).Result;
-        Check("vpn rules: never connects without a chosen location", noLoc.Route == null && noLoc.Why.Contains("location") && fake.Connects == 3);
+        Check("vpn rules: never connects without a chosen location", noLoc.Route == null && noLoc.Why.Contains("location") && fake.Connects == connectsNoLoc);
         vs.Provider = "none";
         Check("vpn rules: no VPN chosen = refused at once", vc2.NeedAsync("x", TimeSpan.FromSeconds(5)).Result.Why.Contains("no VPN"));
     }

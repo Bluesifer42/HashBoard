@@ -81,6 +81,8 @@
                                            Text="...and off again once nothing has needed it for:"/>
                                 <WrapPanel x:Name="LingerChips" Margin="48,6,0,0"/>
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="48,4,0,0"
+                                           Text="Grabs and downloads say when they've finished, and then it goes off about 20 seconds later. This time is for things that can't say so (like Jackett's searches)."/>
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="48,4,0,0"
                                            Text="A connection you make yourself (here or in Windscribe) is never switched off by HashBoard."/>
 
                                 <TextBlock Style="{StaticResource H2}" Text="EVERYTHING THROUGH IT?" Margin="0,22,0,0"/>

@@ -72,6 +72,8 @@ public sealed class VpnController
     DateTime _askedAt, _retryAt, _proofDue, _fastUntil, _lastRefresh, _savedAt;
     int _epoch;
     readonly Dictionary<string, DateTime> _askers = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Who still needs it, and until when (their linger), so one finishing doesn't switch it off under another.</summary>
+    readonly Dictionary<string, DateTime> _holds = new(StringComparer.OrdinalIgnoreCase);
 
     public VpnSaved Saved { get; }
     public VpnState Last { get; private set; } = new();
@@ -150,6 +152,7 @@ public sealed class VpnController
                 // came up: HashBoard's own only if it asked just before (after a restart, the saved flag stands)
                 if (Saved.AutoConnected && _looked && now - _askedAt > OwnerWindow) { Saved.AutoConnected = false; SaveState(true); }
                 _epoch++; _proofDue = now + TimeSpan.FromSeconds(4); Proof = null;
+                _retryAt = DateTime.MinValue;        // it worked: the next time something needs it, connect at once
                 VpnDns.Forget();
                 Log($"vpn: up ({st.Location})");
             }
@@ -234,12 +237,36 @@ public sealed class VpnController
         lock (_lock)
         {
             _suppressed = false;
-            _askers[string.IsNullOrWhiteSpace(who) ? "a program" : who.Trim()] = now;
+            var key = string.IsNullOrWhiteSpace(who) ? "a program" : who.Trim();
+            _askers[key] = now;
+            _holds[key] = now + Linger;
             var until = now + Linger;
             if (until > Saved.KeepUntil) { Saved.KeepUntil = until; SaveState(false); }
         }
         if (AutoOn && !Last.Connected) AutoConnect();
     }
+
+    /// <summary>
+    /// Someone that asked for the VPN has finished (a grab, a download). If nothing else still needs it, it goes off
+    /// <see cref="DoneGrace"/> later instead of after the linger: long enough for the next job in a queue to ask again
+    /// without the VPN dropping in between. Things that never say they're done keep the linger as before.
+    /// </summary>
+    public void Done(string who)
+    {
+        var now = _now();
+        lock (_lock)
+        {
+            _holds.Remove(string.IsNullOrWhiteSpace(who) ? "a program" : who.Trim());
+            foreach (var gone in _holds.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _holds.Remove(gone);
+            var until = _holds.Count > 0 ? _holds.Values.Max() : now + DoneGrace;
+            if (until < Saved.KeepUntil) { Saved.KeepUntil = until; SaveState(true); }
+            _fastUntil = now + DoneGrace + TimeSpan.FromSeconds(15);     // look often, so it goes off on time
+        }
+        Log($"vpn: {who} has finished with it");
+    }
+
+    /// <summary>How long after the last "done" the VPN goes off (when nothing else needs it).</summary>
+    public static readonly TimeSpan DoneGrace = TimeSpan.FromSeconds(20);
 
     void AutoConnect()
     {
@@ -388,6 +415,7 @@ public sealed class VpnController
         {
             if (_openConnections() > 0) return "On while programs are using it.";
             var left = Saved.KeepUntil - now;
+            if (left > TimeSpan.Zero && left <= DoneGrace) return "Finished: going off in a few seconds unless something else needs it.";
             return left > TimeSpan.Zero ? $"Off in about {Math.Max(1, (int)Math.Ceiling(left.TotalMinutes))} min unless something needs it." : "Going off now.";
         }
         if (Busy.Length > 0) return "Switching on for something that needs it.";

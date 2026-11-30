@@ -268,6 +268,8 @@ public sealed class AppHost : IDisposable
           hb vpn need --for NAME [--wait 45] [--json]
                               something needs the VPN: switches it on (automatic) and waits; then send that traffic
                               through the route, socks5h://127.0.0.1:9119 (only what goes through it uses the VPN)
+          hb vpn done --for NAME        that job has finished: the VPN goes off about 20 s later if nothing else needs it
+                              (without it, it goes off after the owner's linger time)
           hb vpn check                  prove where the route leaves from (places only, never addresses)
           hb vpn locations [--fresh]    the places it can connect to (cities; Pro-only ones left out on a free plan)
           hb vpn on [--location CITY] | hb vpn off      the owner's switch (needs --owner-approved)
@@ -351,6 +353,14 @@ public sealed class AppHost : IDisposable
                 if (route == null) return Fail(a.Has("json") ? JsonSerializer.Serialize(new { ok = false, why }) : "The VPN isn't available: " + why);
                 return Ok(a.Has("json") ? v.Json(route) : $"The VPN is on ({v.Control.Last.Location}). Send this traffic through {v.Proxy} - only what goes through it uses the VPN.");
             }
+            case "done":
+            {
+                var who = (a.Get("for") ?? "").Trim();
+                if (who.Length == 0) who = AgentLabel(req);
+                v.Control.Done(who);
+                v.Poke();
+                return Ok(a.Has("json") ? v.Json() : $"Noted: {who} has finished with the VPN. It goes off in about {VpnController.DoneGrace.TotalSeconds:0} seconds unless something else still needs it.");
+            }
             case "check":
             {
                 if (!v.Control.Up) return Fail("The VPN is off, so there's no route to check. " + v.Control.WhyDown());
@@ -412,7 +422,7 @@ public sealed class AppHost : IDisposable
                 return Ok("Saved: " + string.Join("; ", changed) + ".");
             }
             default:
-                return Fail("Use: hb vpn [status] [--json] | hb vpn need --for NAME [--wait 45] | hb vpn check | hb vpn locations | hb vpn on|off|set ... --owner-approved");
+                return Fail("Use: hb vpn [status] [--json] | hb vpn need --for NAME [--wait 45] | hb vpn done --for NAME | hb vpn check | hb vpn locations | hb vpn on|off|set ... --owner-approved");
         }
     }
 

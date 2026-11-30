@@ -11,7 +11,7 @@ namespace HashBoard.Kit;
 public static class KitVersion
 {
     public const int Major = 1;
-    public const int Minor = 1;      // 1.1: Board.Host.Vpn
+    public const int Minor = 2;      // 1.1: Board.Host.Vpn; 1.2: Vpn.Done
     public static string Text => $"{Major}.{Minor}";
 
     /// <summary>Whether a module that needs kit <paramref name="needed"/> ("1.0") runs on this kit.</summary>
@@ -121,6 +121,9 @@ public interface IKitVpn
     /// <summary>Something needs the VPN: switch it on (automatic) and wait for it, up to <paramref name="wait"/>.
     /// (true, "") when it is up; else (false, why not, in words for the owner).</summary>
     Task<(bool Ok, string Why)> NeedAsync(string who, TimeSpan wait);
+    /// <summary>(kit 1.2) That job has finished with the VPN: it goes off about 20 seconds later if nothing else needs
+    /// it, instead of after the owner's linger time. Say it once the job (a download, say) is over.</summary>
+    void Done(string who);
 }
 
 /// <summary>The VPN as it is now. A class (not a record), so later kits can add to it.</summary>

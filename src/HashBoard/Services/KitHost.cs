@@ -110,6 +110,11 @@ public sealed class KitHost : IKitHost
             _host.Vpn.Poke();
             return (route != null, why);
         }
+        public void Done(string who)
+        {
+            _host.Vpn.Control.Done(who);
+            _host.Vpn.Poke();
+        }
     }
 
     /// <summary>A kit service spec as HashBoard's own service definition, on top of an existing one (blank = keep).</summary>

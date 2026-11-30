@@ -1572,6 +1572,10 @@ public static class Snapshotter
             var need = Hb("vpn", "need", "--for", "screen check", "--json");
             Check("hb vpn need: answers with the route to use: " + need.Text,
                 need.Code == 0 && need.Text.Contains("\"proxy\":\"socks5h://127.0.0.1:39129\"") && need.Text.Contains("\"on\":true"));
+            var done = Hb("vpn", "done", "--for", "screen check");
+            Pump(Task.Delay(300));
+            Check("hb vpn done: noted; the owner's own connection still isn't switched off: " + done.Text,
+                done.Code == 0 && done.Text.Contains("has finished") && vpn.Control.Last.Connected);
             var status = Hb("vpn");
             Check("hb vpn status: on, where, the allowance: " + status.Text.Replace("\n", " | "),
                 status.Code == 0 && status.Text.Contains("On - New York") && status.Text.Contains("left") && Hb("status").Text.Contains("VPN: On - New York"));
