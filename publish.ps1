@@ -50,8 +50,10 @@ try {
 finally {
     Remove-Item $marker -ErrorAction SilentlyContinue
     if ($running.Count -gt 0 -and -not $NoStart) {
-        # --restore: back exactly as it was (window open where it was, on the same page - or in the tray)
-        Start-Process $exe -ArgumentList '--restore'
+        # --restore: back exactly as it was (window open where it was, on the same page - or in the tray). Started
+        # through hb, on its own, so whatever ran this script can't take HashBoard down with it later.
+        & $hb __launch --restore | Out-Null
+        if ($LASTEXITCODE -ne 0) { Start-Process $exe -ArgumentList '--restore' }
         Write-Host 'HashBoard restarted as it was (window or tray).' -ForegroundColor Green
     }
 }

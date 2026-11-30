@@ -208,6 +208,9 @@ internal static class Launcher
                 si.cb = Marshal.SizeOf<STARTUPINFOW>();
 
                 var env = LoginEnvironment();
+                // A service that runs hb must never START HashBoard: that HashBoard would live inside this service's job
+                // and die with it whenever the service is stopped or restarted (hb honours this).
+                env["HASHBOARD_NO_START"] = "1";
                 foreach (var kv in extraEnv) env[kv.Key] = kv.Value;
                 var block = new StringBuilder();
                 foreach (var kv in env) block.Append(kv.Key).Append('=').Append(kv.Value).Append('\0');

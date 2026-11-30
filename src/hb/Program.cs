@@ -11,6 +11,15 @@ var raw = Environment.GetCommandLineArgs().Skip(1).ToList();
 // Internal: HashBoard runs "hb __ctrlc <pid>" to ask a service to close the polite way.
 if (raw.Count == 2 && raw[0] == "__ctrlc" && int.TryParse(raw[1], out int ctrlTarget)) return CtrlC.Send(ctrlTarget);
 
+// Internal: "hb __launch <HashBoard's arguments>" starts HashBoard on its own (the publish scripts use it), so whatever
+// ran the script can never take HashBoard down with it.
+if (raw.Count >= 1 && raw[0] == "__launch")
+{
+    var (ok, left) = Launch.Start(Path.Combine(AppContext.BaseDirectory, "HashBoard.exe"), raw.Skip(1));
+    Console.WriteLine(!ok ? "HashBoard couldn't be started." : left ? "HashBoard started on its own." : "HashBoard started (tied to what started it: it couldn't leave).");
+    return ok ? 0 : 1;
+}
+
 // --data <folder> picks which HashBoard to talk to (used by tests); everything else is passed through.
 string? data = null;
 int di = raw.FindIndex(a => a.Equals("--data", StringComparison.OrdinalIgnoreCase));
@@ -64,12 +73,20 @@ if (response == null)
 {
     if (first == "quit") { Console.WriteLine("HashBoard is not running."); return 0; }
 
+    // One of HashBoard's own services (it sets HASHBOARD_NO_START for them) never starts HashBoard: a HashBoard started
+    // from a service lives inside that service's job, and stopping or restarting the service would take HashBoard - and
+    // everything it started since - down with it. The service just asks again later.
+    if (Environment.GetEnvironmentVariable("HASHBOARD_NO_START") == "1")
+    {
+        Console.Error.WriteLine("HashBoard is not running (not started from here: this is one of its services).");
+        return 2;
+    }
+
     var exe = Path.Combine(AppContext.BaseDirectory, "HashBoard.exe");
     if (!File.Exists(exe)) { Console.Error.WriteLine($"HashBoard is not running and HashBoard.exe was not found next to hb ({exe})."); return 2; }
-    var psi = new ProcessStartInfo(exe) { UseShellExecute = true };
-    psi.ArgumentList.Add("--tray");
-    if (data != null) { psi.ArgumentList.Add("--data"); psi.ArgumentList.Add(data); }
-    Process.Start(psi);
+    var startArgs = new List<string> { "--tray" };
+    if (data != null) { startArgs.Add("--data"); startArgs.Add(data); }
+    Launch.Start(exe, startArgs);
 
     var until = DateTime.UtcNow.AddSeconds(25);
     while (response == null && DateTime.UtcNow < until) { Thread.Sleep(300); response = Try(600); }
@@ -78,6 +95,57 @@ if (response == null)
 
 if (response.Code == 0) Console.WriteLine(response.Text); else Console.Error.WriteLine(response.Text);
 return response.Code;
+
+/// <summary>
+/// Starts HashBoard on its own: out of the job whatever started hb is in (an agent's shell, a script), when that job
+/// allows it, so stopping that shell or script can never stop HashBoard. If the job doesn't allow it, HashBoard is
+/// started inside it after all. (Started=false only when Windows couldn't start it at all.)
+/// </summary>
+static class Launch
+{
+    const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000, CREATE_UNICODE_ENVIRONMENT = 0x400;
+    const int ERROR_ACCESS_DENIED = 5;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFOW
+    {
+        public int cb;
+        public IntPtr lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string? app, System.Text.StringBuilder commandLine, IntPtr procAttrs, IntPtr threadAttrs,
+        bool inheritHandles, uint flags, IntPtr environment, string? currentDirectory, ref STARTUPINFOW startupInfo, out PROCESS_INFORMATION info);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+
+    public static (bool Started, bool OnItsOwn) Start(string exe, IEnumerable<string> args)
+    {
+        var line = new System.Text.StringBuilder(Quote(exe));
+        foreach (var a in args) line.Append(' ').Append(Quote(a));
+        string? dir = Path.GetDirectoryName(exe);
+        foreach (bool leave in new[] { true, false })
+        {
+            var si = new STARTUPINFOW { cb = Marshal.SizeOf<STARTUPINFOW>() };
+            if (CreateProcessW(exe, new System.Text.StringBuilder(line.ToString()), IntPtr.Zero, IntPtr.Zero, false,
+                    leave ? CREATE_BREAKAWAY_FROM_JOB : 0, IntPtr.Zero, dir, ref si, out var pi))
+            {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                return (true, leave);
+            }
+            if (!leave || Marshal.GetLastWin32Error() != ERROR_ACCESS_DENIED) break;   // only "not allowed to leave" is worth a plain try
+        }
+        return (false, false);
+    }
+
+    static string Quote(string a) => a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '"' }) < 0 ? a : "\"" + a.Replace("\"", "\\\"") + "\"";
+}
 
 /// <summary>
 /// Ctrl+C can only be sent to processes sharing your console. So: leave our own console, join the
