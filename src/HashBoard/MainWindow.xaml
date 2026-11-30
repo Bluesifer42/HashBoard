@@ -82,6 +82,14 @@
                                              ToolTip="Someone is watching"/>
                                 </StackPanel>
                             </RadioButton>
+                            <RadioButton x:Name="NavVpn" Style="{StaticResource NavBtn}" GroupName="nav" Tag="vpn" Checked="Nav_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>
+                                    <TextBlock Text="VPN" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="VpnDot" Width="8" Height="8" Fill="{StaticResource Accent}" Margin="10,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                             ToolTip="The VPN is on"/>
+                                </StackPanel>
+                            </RadioButton>
                             <RadioButton x:Name="NavJiggler" Style="{StaticResource NavBtn}" GroupName="nav" Tag="jiggler" Checked="Nav_Checked">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE962;" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26" VerticalAlignment="Center"/>

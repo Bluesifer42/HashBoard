@@ -346,7 +346,7 @@ public partial class SettingsPage : UserControl, IPage
         App.Host.SaveSettings();
     }
 
-    IEnumerable<CheckBox> ToolBoxes() => new[] { ToolForYou, ToolProjects, ToolServices, ToolMedia, ToolJiggler, ToolScheduler, ToolKeys, ToolNotes };
+    IEnumerable<CheckBox> ToolBoxes() => new[] { ToolForYou, ToolProjects, ToolServices, ToolMedia, ToolVpn, ToolJiggler, ToolScheduler, ToolKeys, ToolNotes };
 
     // ------------------------------------------------------------------ modules (their own page now)
 

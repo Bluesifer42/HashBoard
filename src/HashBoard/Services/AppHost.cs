@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -32,6 +33,8 @@ public sealed class AppHost : IDisposable
     public AgentService Agent { get; }
     public TaskHub Tasks { get; }
     public WatchingService Watching { get; }
+    /// <summary>The VPN (VPN page): Windscribe on HashBoard's rules, and the route VPN traffic goes through.</summary>
+    public VpnService Vpn { get; }
     /// <summary>Every setup guide (media, and the added modules' own).</summary>
     public SetupHub Setup { get; }
     /// <summary>The module store: sources, installs, updates.</summary>
@@ -60,6 +63,7 @@ public sealed class AppHost : IDisposable
         Agent = new AgentService(this);
         Tasks = new TaskHub(this);
         Watching = new WatchingService(this);
+        Vpn = new VpnService(this);
         Tasks.Add(now => JellyfinWatch.Tasks(Watching.Now(now)));
         Tasks.Add(now => Modules.Tasks(now));
         Setup = new SetupHub(this);
@@ -93,6 +97,7 @@ public sealed class AppHost : IDisposable
         Modules.Start();
         Tasks.Start();
         Watching.Start();
+        Vpn.Start();
         Backup.Start();
         if (Jiggle.ResumeIfDue() is JigglerRun resumed)
             Notifier.Add("jiggler", "The jiggler carried on after HashBoard restarted",
@@ -199,7 +204,7 @@ public sealed class AppHost : IDisposable
         int.TryParse(Environment.GetEnvironmentVariable("HASHBOARD_PROMPT_SECONDS"), out int s) && s > 0 ? s : 90;
 
     // ------------------------------------------------------------ the "hb" command
-    static readonly string[] Switches = { "visible", "no-autostop", "yes", "owner-approved", "stop-services", "ask", "auto", "night", "all" };
+    static readonly string[] Switches = { "visible", "no-autostop", "yes", "owner-approved", "stop-services", "ask", "auto", "night", "all", "json", "fresh" };
 
     const string Help = """
         hb - talk to the running HashBoard
@@ -259,6 +264,16 @@ public sealed class AppHost : IDisposable
           hb service add NAME --command "..." [--folder DIR] [--group G] [--health URL] [--open URL]
                               [--after "a, b"] [--env "A=1;B=2"] [--caution "text"] [--ask] [--auto]
 
+          hb vpn [status] [--json]      the VPN: on/off, where, automatic, this month's allowance, who uses the route
+          hb vpn need --for NAME [--wait 45] [--json]
+                              something needs the VPN: switches it on (automatic) and waits; then send that traffic
+                              through the route, socks5h://127.0.0.1:9119 (only what goes through it uses the VPN)
+          hb vpn check                  prove where the route leaves from (places only, never addresses)
+          hb vpn locations [--fresh]    the places it can connect to (cities; Pro-only ones left out on a free plan)
+          hb vpn on [--location CITY] | hb vpn off      the owner's switch (needs --owner-approved)
+          hb vpn set [--location CITY] [--auto on|off] [--linger 5|10|30|60] [--provider windscribe|adapter|none]
+                              [--adapter NAME]   the owner's settings (needs --owner-approved)
+
           hb phone status               the phone dashboard, waiting pairing codes, paired phones
           hb phone on|off               (on needs --owner-approved)
           hb phone pair [--count 2] [--minutes 60] [--out DIR] --owner-approved
@@ -305,9 +320,100 @@ public sealed class AppHost : IDisposable
         if (a.Word(0) == "night") return await HandleNight(a);
         if (a.Word(0) == "phone") return await HandlePhone(a, req);
         if (a.Word(0) == "media") return await HandleMedia(a);
+        if (a.Word(0) == "vpn") return await HandleVpn(a, req);
         if (a.Word(0) == "setup") return await HandleSetup(a);
         if (a.Word(0) is "module" or "modules") return await HandleModule(a, req);
         return a.Word(0) is "service" or "services" ? await HandleService(a, req) : Handle(req);
+    }
+
+    /// <summary>
+    /// hb vpn: what the VPN is doing; "need" for anything that has to go online through it (switches it on in
+    /// automatic mode and waits). Switching it on or off and its settings are the owner's (--owner-approved).
+    /// </summary>
+    const string VpnOwnersCall = "Not done. This is the owner's decision. Ask them in the chat; only if they say yes, run the same command again with --owner-approved.";
+
+    async Task<IpcResponse> HandleVpn(CliArgs a, IpcRequest req)
+    {
+        IpcResponse Ok(string text) => new() { Code = 0, Text = text };
+        IpcResponse Fail(string text) => new() { Code = 1, Text = text };
+        var v = Vpn;
+        switch (a.Word(1))
+        {
+            case "": case "status":
+                return Ok(a.Has("json") ? v.Json() : v.Describe());
+            case "need":
+            {
+                var who = (a.Get("for") ?? "").Trim();
+                if (who.Length == 0) who = AgentLabel(req);
+                int wait = int.TryParse(a.Get("wait"), out var w) ? Math.Clamp(w, 0, 120) : 45;
+                var (route, why) = await v.Control.NeedAsync(who, TimeSpan.FromSeconds(wait));
+                v.Poke();
+                if (route == null) return Fail(a.Has("json") ? JsonSerializer.Serialize(new { ok = false, why }) : "The VPN isn't available: " + why);
+                return Ok(a.Has("json") ? v.Json(route) : $"The VPN is on ({v.Control.Last.Location}). Send this traffic through {v.Proxy} - only what goes through it uses the VPN.");
+            }
+            case "check":
+            {
+                if (!v.Control.Up) return Fail("The VPN is off, so there's no route to check. " + v.Control.WhyDown());
+                var p = await v.CheckAsync();
+                return p == null ? Fail("The check couldn't run.") : (p.Ok ? Ok(p.Detail) : Fail(p.Detail));
+            }
+            case "locations":
+            {
+                if (a.Has("fresh")) { v.LoadLocations(true); await Task.Delay(3000); }
+                var rows = v.Pickable();
+                if (rows.Count == 0) return Fail("No locations yet" + (v.LocationsProblem.Length > 0 ? ": " + v.LocationsProblem : "."));
+                return Ok(string.Join("\n", rows.Select(l => $"{l.City} ({l.Country}){(l.Pro ? "  - Pro" : "")}{(l.City == v.Control.Settings.Location ? "  <- chosen" : "")}")));
+            }
+            case "on":
+            {
+                if (!a.Has("owner-approved")) return Fail(VpnOwnersCall);
+                var loc = a.Get("location");
+                if (loc != null && !v.Locations.Any(l => l.Value.Equals(loc, StringComparison.OrdinalIgnoreCase)))
+                    return Fail($"\"{loc}\" isn't one of Windscribe's locations (hb vpn locations).");
+                var (ok, text) = await v.ConnectAsync(loc);
+                if (ok) Notifier.Add("vpn", "The VPN was switched on by an " + AgentLabel(req), "Saying you approved it in chat. It stays on until you switch it off.", toast: false);
+                return ok ? Ok(text + " It is the owner's connection now: it stays on until switched off.") : Fail(text);
+            }
+            case "off":
+            {
+                if (!a.Has("owner-approved")) return Fail(VpnOwnersCall);
+                var (ok, text) = await v.DisconnectAsync();
+                if (ok) Notifier.Add("vpn", "The VPN was switched off by an " + AgentLabel(req), "Saying you approved it in chat. It stays off until something needs it.", toast: false);
+                return ok ? Ok(text) : Fail(text);
+            }
+            case "set":
+            {
+                if (!a.Has("owner-approved")) return Fail(VpnOwnersCall);
+                var s = Settings.Vpn; var changed = new List<string>();
+                if (a.Get("provider") is string pv)
+                {
+                    pv = pv.Trim().ToLowerInvariant();
+                    if (!VpnSettings.Providers.Contains(pv)) return Fail("--provider is windscribe, adapter or none.");
+                    s.Provider = pv; changed.Add("provider " + pv);
+                }
+                if (a.Get("location") is string loc)
+                {
+                    var hit = v.Locations.FirstOrDefault(l => l.Value.Equals(loc.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (hit == null) return Fail($"\"{loc}\" isn't one of Windscribe's locations (hb vpn locations).");
+                    s.Location = hit.Value; changed.Add("location " + hit.Value);
+                }
+                if (a.Get("linger") is string lg)
+                {
+                    if (!int.TryParse(lg, out var m) || !VpnSettings.LingerChoices.Contains(m)) return Fail("--linger is 5, 10, 30 or 60 (minutes).");
+                    s.LingerMinutes = m; changed.Add($"off after {m} min unused");
+                }
+                if (a.Get("adapter") is string ad) { s.Adapter = ad.Trim(); changed.Add("adapter \"" + s.Adapter + "\""); }
+                bool? auto = a.Get("auto")?.Trim().ToLowerInvariant() switch { "on" => true, "off" => false, null => null, _ => (bool?)null };
+                if (a.Get("auto") != null && auto == null) return Fail("--auto is on or off.");
+                if (changed.Count == 0 && auto == null) return Fail("Nothing to change. Use: hb vpn set [--location CITY] [--auto on|off] [--linger 5|10|30|60] [--provider ...] [--adapter NAME] --owner-approved");
+                if (auto is bool au) { v.SetAutomatic(au); changed.Add("automatic " + (au ? "on" : "off")); }
+                else v.SaveSettings();
+                Notifier.Add("vpn", "VPN settings were changed by an " + AgentLabel(req), string.Join("; ", changed) + ". Saying you approved it in chat.", toast: false);
+                return Ok("Saved: " + string.Join("; ", changed) + ".");
+            }
+            default:
+                return Fail("Use: hb vpn [status] [--json] | hb vpn need --for NAME [--wait 45] | hb vpn check | hb vpn locations | hb vpn on|off|set ... --owner-approved");
+        }
     }
 
     /// <summary>
@@ -1362,6 +1468,7 @@ public sealed class AppHost : IDisposable
         sb.AppendLine($"HashBoard {Version}");
         sb.AppendLine().AppendLine("Jiggler:").AppendLine("  " + Jiggle.Coordinator.Status(now).Replace("\n", "\n  "));
         sb.AppendLine().AppendLine("Services:").AppendLine("  " + ServiceListText().Replace("\n", "\n  "));
+        sb.AppendLine().AppendLine(Vpn.Describe());
         sb.AppendLine().AppendLine("Schedule:");
         var next = Scheduler.Schedule.Upcoming().Take(5).ToList();
         if (next.Count == 0) sb.AppendLine("  nothing scheduled");
@@ -1384,6 +1491,7 @@ public sealed class AppHost : IDisposable
         Voice.Dispose();
         Guard.Dispose();
         Jiggle.Dispose();
+        Vpn.Dispose();
         Tray?.Dispose();
     }
 }

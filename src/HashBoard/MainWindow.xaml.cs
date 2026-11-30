@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         _pages["projects"] = new ProjectsPage();
         _pages["services"] = new ServicesPage();
         _pages["media"] = new MediaPage();
+        _pages["vpn"] = new VpnPage();
         _pages["jiggler"] = new JigglerPage();
         _pages["scheduler"] = new SchedulerPage();
         _pages["keys"] = new KeysPage();
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
         host.Phone.Changed += RefreshAll;
         host.Modules.Changed += ApplyTools;
         host.Store.Changed += RefreshAll;
+        host.Vpn.Changed += RefreshAll;
         _timer.Tick += (_, _) =>
         {
             if (++_tick % 10 == 0) host.Jiggle.Prune();
@@ -106,7 +108,7 @@ public partial class MainWindow : Window
         PageHost.Content = page;
         var nav = _moduleNav.TryGetValue(key, out var mod) ? mod.Nav : key switch
         {
-            "foryou" => NavForYou, "projects" => NavProjects, "services" => NavServices, "media" => NavMedia, "jiggler" => NavJiggler, "scheduler" => NavScheduler,
+            "foryou" => NavForYou, "projects" => NavProjects, "services" => NavServices, "media" => NavMedia, "vpn" => NavVpn, "jiggler" => NavJiggler, "scheduler" => NavScheduler,
             "keys" => NavKeys, "notes" => NavNotes, "modules" => NavModules, "settings" => NavSettings, _ => NavHome,
         };
         if (nav.IsChecked != true) nav.IsChecked = true;
@@ -124,7 +126,7 @@ public partial class MainWindow : Window
     public void ApplyTools()
     {
         var s = App.Host.Settings;
-        foreach (var (key, nav) in new (string, RadioButton)[] { ("foryou", NavForYou), ("projects", NavProjects), ("services", NavServices), ("media", NavMedia), ("jiggler", NavJiggler), ("scheduler", NavScheduler), ("keys", NavKeys), ("notes", NavNotes) })
+        foreach (var (key, nav) in new (string, RadioButton)[] { ("foryou", NavForYou), ("projects", NavProjects), ("services", NavServices), ("media", NavMedia), ("vpn", NavVpn), ("jiggler", NavJiggler), ("scheduler", NavScheduler), ("keys", NavKeys), ("notes", NavNotes) })
         {
             bool show = s.Shows(key);
             nav.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -155,6 +157,7 @@ public partial class MainWindow : Window
         else if (_current is IModulePage modulePage) { try { modulePage.Refresh(); } catch (Exception ex) { Log.Write("modules: a page's refresh failed: " + ex.Message); } }
 
         JiggleDot.Visibility = host.Jiggle.Snapshot().Running ? Visibility.Visible : Visibility.Collapsed;
+        VpnDot.Visibility = host.Vpn.Control.Last.Connected ? Visibility.Visible : Visibility.Collapsed;
         MediaDot.Visibility = host.Watching.Now(DateTime.Now).Watching ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (_, e) in _moduleNav)
         {
@@ -1533,6 +1536,55 @@ public static class Snapshotter
                 Pump(host.Services.StopService(jrt));
                 w.Navigate("home");
             }
+        }
+
+        try { CheckVpn(); }
+        catch (Exception ex) { Check("the VPN screen check stopped with an error: " + ex.GetType().Name + ": " + ex.Message, false); }
+        void CheckVpn()
+        {
+            // a pretend Windscribe (App.ScreenCheck): nothing real is connected, the route listens on a spare port
+            var vpn = host.Vpn;
+            var vp = w.Page<VpnPage>("vpn");
+            IpcResponse Hb(params string[] args) { var t = host.HandleAsync(new IpcRequest { Args = args }); Pump(t); return t.Result; }
+            for (int i = 0; i < 20 && vpn.Control.CheckedAt == default; i++) Pump(Task.Delay(200));
+            w.Navigate("vpn"); Pump(Task.Delay(400));
+            Check("vpn page: in the sidebar; off, with no place chosen yet, so Connect waits for one: " + vp.StateText.Text + " | " + vp.AutoText.Text,
+                w.CurrentPage == "vpn" && vp.StateText.Text == "Off" && !vp.SwitchBtn.IsEnabled && vp.AutoText.Text.Contains("Choose a location"));
+            var chips = vp.LocationChips.Children.OfType<RadioButton>().Select(r => (string)r.Content).ToList();
+            Check("vpn page: Windscribe's places as chips (the Pro-only one left out on a free plan): " + string.Join(", ", chips),
+                chips.Contains("New York") && chips.Contains("Amsterdam") && !chips.Contains("Tokyo"));
+            var refused = Hb("vpn", "set", "--location", "New York");
+            Check("hb vpn set: the owner's (refused without --owner-approved)", refused.Code == 1 && refused.Text.Contains("owner's decision"));
+            var set = Hb("vpn", "set", "--location", "New York", "--owner-approved");
+            Check("hb vpn set: a place from Windscribe's list is saved; a made-up one is refused",
+                set.Code == 0 && host.Settings.Vpn.Location == "New York" && Hb("vpn", "set", "--location", "Atlantis", "--owner-approved").Code == 1);
+            w.Navigate("vpn"); Pump(Task.Delay(300));
+            Shot("40-vpn-off");
+            vp.SwitchBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            for (int i = 0; i < 40 && !vpn.Control.Last.Connected; i++) Pump(Task.Delay(200));
+            Pump(vpn.CheckAsync());
+            w.Navigate("vpn"); Pump(Task.Delay(300));
+            Check("vpn page: Connect switches it on (the owner's connection: it stays on); the sidebar dot shows it: " + vp.StateText.Text + " | " + vp.AutoText.Text,
+                vp.StateText.Text == "On - New York" && vp.AutoText.Text.StartsWith("You connected it") && w.VpnDot.Visibility == Visibility.Visible
+                && (string)vp.SwitchBtn.Content == "Disconnect");
+            Check("vpn page: the allowance, and the route check in places only: " + vp.AllowanceText.Text + " | " + vp.ProofText.Text,
+                vp.AllowanceText.Text.Contains("left") && vp.ProofText.Text.Contains("US (EWR)") && !vp.ProofText.Text.Contains("198.51"));
+            var need = Hb("vpn", "need", "--for", "screen check", "--json");
+            Check("hb vpn need: answers with the route to use: " + need.Text,
+                need.Code == 0 && need.Text.Contains("\"proxy\":\"socks5h://127.0.0.1:39129\"") && need.Text.Contains("\"on\":true"));
+            var status = Hb("vpn");
+            Check("hb vpn status: on, where, the allowance: " + status.Text.Replace("\n", " | "),
+                status.Code == 0 && status.Text.Contains("On - New York") && status.Text.Contains("left") && Hb("status").Text.Contains("VPN: On - New York"));
+            Check("kit 1.1: a module sees the VPN and its route", Board.Host.Vpn.Status() is { On: true, Location: "New York" } && Board.Host.Vpn.Proxy.EndsWith(":39129"));
+            w.Navigate("vpn"); Pump(Task.Delay(300));
+            var users = Descendants<TextBlock>(vp.UsersPanel).Select(t => string.Concat(t.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text))).ToList();
+            Check("vpn page: who asked for it is listed: " + string.Join(" | ", users), users.Any(u => u.Contains("screen check")));
+            Shot("41-vpn-on");
+            Check("hb vpn off: the owner's", Hb("vpn", "off").Code == 1 && vpn.Control.Last.Connected);
+            Pump(vpn.DisconnectAsync()); Pump(Task.Delay(300));
+            Check("vpn: the owner's Disconnect switches it off", !vpn.Control.Last.Connected);
+            Check("vpn route: listening on the screen check's own port, never the real one", vpn.Gate.Listening && vpn.Port == 39129);
+            w.Navigate("home");
         }
         File.WriteAllLines(Path.Combine(dir, "ui-check.txt"), results);
         Pump(Task.WhenAll(host.Services.Items.Select(i => host.Services.StopService(i))));

@@ -1431,6 +1431,183 @@ Ok.
     finally { try { Directory.Delete(tmp, true); } catch { } }
 }
 
+// ------------------------------------------------------------------ VPN route (the SOCKS5 gate)
+{
+    Func<string, System.Net.IPAddress> ip = System.Net.IPAddress.Parse;
+    Check("vpn: internet addresses go through", VpnAddress.IsInternet(ip("1.1.1.1")) && VpnAddress.IsInternet(ip("8.8.8.8")));
+    Check("vpn: this PC, home network, tailnet and multicast never do",
+        new[] { "127.0.0.1", "192.168.1.108", "10.255.255.2", "172.20.0.1", "100.64.0.1", "169.254.1.1", "224.0.0.1", "0.0.0.0" }
+            .All(a => !VpnAddress.IsInternet(ip(a))));
+    Check("vpn: local names refused, website names allowed",
+        VpnAddress.IsLocalName("printer") && VpnAddress.IsLocalName("pc.tailb2e1d2.ts.net") && VpnAddress.IsLocalName("nas.local")
+        && !VpnAddress.IsLocalName("xhamster.com"));
+
+    // a DNS answer: the question echoed, then a CNAME and an A record (names compressed), as a resolver sends them
+    var (qid, q) = VpnDns.Question("www.example.com");
+    var ans = new List<byte>(q); ans[2] = 0x81; ans[3] = 0x80; ans[7] = 2;
+    ans.AddRange(new byte[] { 0xC0, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 0xC0, 16 });                  // CNAME -> example.com
+    ans.AddRange(new byte[] { 0xC0, 16, 0, 1, 0, 1, 0, 0, 1, 44, 0, 4, 93, 184, 216, 34 });          // A, TTL 300
+    var (found, ttl) = VpnDns.Parse(ans.ToArray(), qid);
+    Check("vpn: name lookup answer read (past a CNAME)", found?.ToString() == "93.184.216.34" && ttl == 300);
+    Check("vpn: an answer to someone else's question is ignored", VpnDns.Parse(ans.ToArray(), (ushort)(qid + 1)).Item1 == null);
+    var nx = ans.ToArray(); nx[3] = 0x83;
+    Check("vpn: 'no such name' gives nothing", VpnDns.Parse(nx, qid).Item1 == null);
+
+    // the gate itself, offline: with the VPN off it refuses (never goes the home way); local addresses are refused
+    // before the VPN is even asked
+    int asked = 0;
+    using var gate = new VpnGate((who, ct) => { asked++; return Task.FromResult<(VpnRoute?, string)>((null, "the VPN is off")); },
+                                 _ => { }, 39119);
+    gate.Start();
+    for (int i = 0; i < 50 && !gate.Listening; i++) Thread.Sleep(50);
+    byte Ask(byte[] dest, string? user = null)
+    {
+        using var c = new System.Net.Sockets.TcpClient("127.0.0.1", 39119);
+        var s = c.GetStream();
+        if (user == null) { s.Write(new byte[] { 5, 1, 0 }); s.ReadExactly(new byte[2]); }
+        else
+        {
+            s.Write(new byte[] { 5, 1, 2 }); s.ReadExactly(new byte[2]);
+            var u = System.Text.Encoding.UTF8.GetBytes(user);
+            s.Write(new byte[] { 1, (byte)u.Length }.Concat(u).Concat(new byte[] { 1, (byte)'x' }).ToArray()); s.ReadExactly(new byte[2]);
+        }
+        s.Write(new byte[] { 5, 1, 0 }.Concat(dest).ToArray());
+        var rep = new byte[10]; s.ReadExactly(rep);
+        return rep[1];
+    }
+    byte[] V4(string a, int port) => new byte[] { 1 }.Concat(ip(a).GetAddressBytes()).Concat(new[] { (byte)(port >> 8), (byte)port }).ToArray();
+    byte[] Name(string n, int port) => new byte[] { 3, (byte)n.Length }.Concat(System.Text.Encoding.ASCII.GetBytes(n)).Concat(new[] { (byte)(port >> 8), (byte)port }).ToArray();
+    Check("vpn gate: listening on 127.0.0.1", gate.Listening);
+    Check("vpn gate: home-network address refused without asking for the VPN", Ask(V4("192.168.1.1", 80)) == 2 && asked == 0);
+    Check("vpn gate: tailnet name refused", Ask(Name("pc.tailb2e1d2.ts.net", 443)) == 2 && asked == 0);
+    Check("vpn gate: VPN off = refused, never sent the home way", Ask(V4("1.1.1.1", 443), "of-hub") == 3 && asked == 1
+        && gate.LastRefusal.Contains("of-hub") && gate.LastRefusal.Contains("VPN is off"));
+    Check("vpn gate: refusals counted", gate.Refused == 3);
+}
+
+// ------------------------------------------------------------------ VPN: Windscribe's words, its locations, the rules
+{
+    var wsA = new VpnState();
+    WindscribeVpn.ParseStatus("Windscribe CLI client v2.16.14\nLogin state: Logged in\nConnect state: Connected: Atlanta [Peachtree]\n"
+        + "Firewall state: On\nInternet connectivity: Available\nData usage: 1.21 GB / 10.00 GB\n", wsA);
+    Check("windscribe 2.16 status read", wsA.LoggedIn == true && wsA.Connected && wsA.Location == "Atlanta" && wsA.Firewall == "On"
+        && wsA.Internet == true && wsA.DataUsed == (long)(1.21 * (1L << 30)) && wsA.DataLimit == 10L << 30 && wsA.DataLeft > 0);
+    var wsB = new VpnState();
+    WindscribeVpn.ParseStatus("Login:  Logged in\n*Connection:  Connected to New York (checking...)\nProtocol: WireGuard\nData usage: 512 MiB / Unlimited\n", wsB);
+    Check("windscribe 2.17 status read", wsB.Connected && wsB.Checking && wsB.Location == "New York" && wsB.Protocol == "WireGuard"
+        && wsB.DataUsed == 512L << 20 && wsB.DataLimit == null && wsB.DataLeft == null);
+    var wsC = new VpnState();
+    WindscribeVpn.ParseStatus("Login state: Not logged in\nConnect state: Disconnected due to an error\n", wsC);
+    Check("windscribe signed out / error read", wsC.LoggedIn == false && !wsC.Connected && wsC.Error.StartsWith("Disconnected due"));
+    Check("sizes: decimal comma, bytes, junk", WindscribeVpn.ParseSize("1,5 GB") == (long)(1.5 * (1L << 30))
+        && WindscribeVpn.ParseSize("900 bytes") == 900 && WindscribeVpn.ParseSize("lots") == null);
+
+    var locRows = VpnLocations.Parse("""
+        {"data":[
+          {"name":"United Kingdom","country_code":"GB","p2p":1,"status":1,"groups":[{"city":"London","nick":"Crumpets","pro":0}]},
+          {"name":"United States","country_code":"US","p2p":1,"status":1,"tz_offset":"-5,EST","groups":[
+             {"city":"New York","nick":"Empire","pro":0},{"city":"New York","nick":"Insomnia","pro":1},{"city":"Boston","nick":"MIT","pro":1}]},
+          {"name":"Nowhere","country_code":"NW","p2p":0,"status":1,"groups":[{"city":"X","pro":0}]},
+          {"name":"Down","country_code":"DN","p2p":1,"status":2,"groups":[{"city":"Y","pro":0}]}]}
+        """);
+    Check("locations: UK, no-P2P and down countries left out", locRows.Count == 2 && locRows.All(r => r.Cc == "US"));
+    Check("locations: one row per city, nicks kept, pro only when every group is", locRows[0].City == "New York" && !locRows[0].Pro
+        && locRows[0].Nicks.SequenceEqual(new[] { "Empire", "Insomnia" }) && locRows[1].City == "Boston" && locRows[1].Pro && locRows[0].TzHours == -5);
+    var tmpLoc = Path.Combine(Path.GetTempPath(), "hb-vpnloc-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        var json = """{"data":[{"name":"France","country_code":"FR","p2p":1,"groups":[{"city":"Paris","pro":0}]}]}""";
+        var locA = VpnLocations.Load(tmpLoc, fetch: () => json, now: T("2026-11-30 10:00"));
+        var locB = VpnLocations.Load(tmpLoc, fetch: () => throw new Exception("should not be asked"), now: T("2026-11-30 20:00"));
+        var locC = VpnLocations.Load(tmpLoc, fetch: () => throw new HttpRequestException("no answer"), now: T("2026-12-02 10:00"));
+        Check("locations: fetched, then today's copy used, then the old copy when the list can't be fetched",
+            locA.Rows.Count == 1 && locA.Problem == "" && locB.Rows.Count == 1 && locB.Problem == "" && locC.Rows.Count == 1 && locC.Problem.Contains("copy from before"));
+    }
+    finally { try { File.Delete(tmpLoc); } catch { } }
+    Check("adapter VPN: HashBoard only watches it", !new AdapterVpn("nothing-like-this").CanConnect && !new AdapterVpn("nothing-like-this").Status().Connected);
+
+    // the rules, with a pretend Windscribe and a vclock that can be moved on
+    var vs = new VpnSettings { Location = "New York", LingerMinutes = 5 };
+    var fake = new FakeVpn();
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var offset = TimeSpan.Zero;
+    var start = T("2026-11-30 12:00");
+    Func<DateTime> vclock = () => start + offset + sw.Elapsed;
+    int open = 0;
+    var statePath = Path.Combine(Path.GetTempPath(), "hb-vpnstate-" + Guid.NewGuid().ToString("N") + ".json");
+    VpnController Make() => new(() => vs, _ => fake, statePath, () => open, vclock)
+    {
+        Trace = (bind, ct) => Task.FromResult(bind != null ? (fake.ViaVpnIp, "US (EWR)") : ("198.51.100.7", "GB (MAN)")),
+    };
+    try
+    {
+        var vc = Make();
+        vc.Refresh();
+        var needs = Enumerable.Range(0, 6).Select(i => vc.NeedAsync(i == 0 ? "of-hub" : "Jackett", TimeSpan.FromSeconds(10))).ToArray();
+        Task.WaitAll(needs);
+        Check("vpn rules: something needs it -> switched on, ONE connect for six at once", needs.All(n => n.Result.Route != null) && fake.Connects == 1
+            && fake.LastLocation == "New York" && vc.Saved.AutoConnected);
+        Check("vpn rules: who asked is listed", vc.Askers().Select(x => x.Who).OrderBy(x => x).SequenceEqual(new[] { "Jackett", "of-hub" }));
+        vc.CheckAsync().Wait();
+        Check("vpn rules: the route proven to leave elsewhere; home remembered (never shown)", vc.Proof is { Ok: true } && vc.Saved.HomeIp == "198.51.100.7"
+            && vc.Proof.Detail.Contains("US (EWR)") && !vc.Proof.Detail.Contains("198.51"));
+        open = 1; offset = TimeSpan.FromMinutes(6); vc.Tick();
+        Check("vpn rules: kept on while a connection through it is open", fake.Connected && fake.Disconnects == 0);
+        open = 0; vc.Tick();
+        Check("vpn rules: off once nothing has needed it for the linger time", !fake.Connected && fake.Disconnects == 1 && !vc.Saved.AutoConnected);
+
+        // the owner's own connection
+        offset += TimeSpan.FromMinutes(10);
+        fake.Connected = true; vc.Tick();
+        offset += TimeSpan.FromMinutes(30); vc.Tick();
+        Check("vpn rules: a connection the owner made is never switched off", fake.Connected && fake.Disconnects == 1 && vc.AutoNote().StartsWith("You connected it"));
+        vc.Adopt(); offset += TimeSpan.FromMinutes(6); vc.Tick();
+        Check("vpn rules: switching automatic on adopts it (then it goes off when unused)", !fake.Connected && fake.Disconnects == 2);
+
+        // the owner switches it off: it stays off until something new needs it
+        vc.Wanted("Archivist"); Thread.Sleep(300); vc.Tick();
+        Check("vpn rules: needed again -> on again", fake.Connected && fake.Connects == 2);
+        vc.Disconnect(); open = 1; offset += TimeSpan.FromMinutes(2); vc.Tick();
+        Check("vpn rules: after the owner's disconnect, open connections don't switch it back on", !fake.Connected && fake.Connects == 2);
+        offset += TimeSpan.FromMinutes(2); open = 0;
+        var again = vc.NeedAsync("Jackett", TimeSpan.FromSeconds(10)).Result;
+        Check("vpn rules: ...until something new asks", again.Route != null && fake.Connects == 3);
+
+        // a route that leaves from home is refused
+        fake.ViaVpnIp = "198.51.100.7"; vc.CheckAsync().Wait();
+        var refused = vc.NeedAsync("Jackett", TimeSpan.FromSeconds(2)).Result;
+        Check("vpn rules: a route proven to leave from home is refused", refused.Route == null && refused.Why.Contains("home") && vc.Problem().Contains("home"));
+        fake.ViaVpnIp = "203.0.113.9"; vc.CheckAsync().Wait();
+
+        // a restart keeps "HashBoard switched it on" and the linger
+        offset += TimeSpan.FromMinutes(1);
+        var vc2 = Make(); vc2.Refresh(); vc2.Tick();
+        Check("vpn rules: after a restart it stays on for the rest of its linger, still HashBoard's", fake.Connected && vc2.Saved.AutoConnected);
+        offset += TimeSpan.FromMinutes(10); vc2.Tick();
+        Check("vpn rules: ...then goes off", !fake.Connected);
+
+        // the first start ever (no saved state): a VPN already on under automatic was the old manager's, not the owner's
+        var firstPath = statePath + ".first";
+        fake.Connected = true;
+        var vcFirst = new VpnController(() => vs, _ => fake, firstPath, () => 0, vclock);
+        vcFirst.Refresh();
+        Check("vpn rules: on the first start, a VPN already on is automatic's (it goes off when unused)", vcFirst.Saved.AutoConnected && File.Exists(firstPath));
+        var vcSecond = new VpnController(() => vs, _ => fake, firstPath, () => 0, vclock);
+        vcSecond.Saved.AutoConnected = false; vcSecond.Refresh();
+        Check("vpn rules: ...only on the first start", !vcSecond.Saved.AutoConnected);
+        try { File.Delete(firstPath); } catch { }
+        fake.Connected = false; vc2.Refresh();
+
+        // no location, or no VPN at all
+        vs.Location = ""; offset += TimeSpan.FromMinutes(10);
+        var noLoc = vc2.NeedAsync("Jackett", TimeSpan.FromSeconds(8)).Result;
+        Check("vpn rules: never connects without a chosen location", noLoc.Route == null && noLoc.Why.Contains("location") && fake.Connects == 3);
+        vs.Provider = "none";
+        Check("vpn rules: no VPN chosen = refused at once", vc2.NeedAsync("x", TimeSpan.FromSeconds(5)).Result.Why.Contains("no VPN"));
+    }
+    finally { try { File.Delete(statePath); } catch { } }
+}
+
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 
@@ -1463,6 +1640,27 @@ sealed class FakeSurface : INightSurface
     public void Clear() => Clears++;
     public void EnterMap() { MapEntered = true; MapEnteredAt = Now; }
     public void SetMap(string baseText, string overText) { MapBases.Add(baseText); MapOvers.Add(overText); MapAt.Add(Now); }
+}
+
+/// <summary>A pretend Windscribe: connects at once, counts what it was asked.</summary>
+sealed class FakeVpn : IVpnProvider
+{
+    public bool Connected;
+    public int Connects, Disconnects;
+    public string LastLocation = "";
+    public string ViaVpnIp = "203.0.113.9";
+    public string Name => "windscribe";
+    public bool CanConnect => true;
+    public VpnState Status() => new()
+    {
+        Installed = true, AppRunning = true, LoggedIn = true, Connected = Connected, Location = Connected ? LastLocation : "",
+        Route = Connected ? new VpnRoute(System.Net.IPAddress.Loopback, Array.Empty<System.Net.IPAddress>(), "FakeVpn") : null,
+        DataUsed = 1L << 30, DataLimit = 10L << 30,
+    };
+    public (bool Ok, string Text) Connect(string location) { Connects++; LastLocation = location; Connected = true; return (true, "Connection is in progress"); }
+    public (bool Ok, string Text) Disconnect() { Disconnects++; Connected = false; return (true, "Disconnected"); }
+    public (bool Ok, string Text) SetFirewall(bool on) => (true, "");
+    public bool StartApp() => true;
 }
 
 sealed class FakeWatch : IInputWatch

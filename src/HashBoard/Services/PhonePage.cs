@@ -93,6 +93,12 @@ input.wide { width:100%; }
     <div id="tasks"></div>
   </section>
 
+  <section class="card hidden" id="vpnCard">
+    <h2>VPN</h2>
+    <div class="big" id="vpnState"></div>
+    <div class="muted" id="vpnDetail"></div>
+  </section>
+
   <section class="card">
     <h2>JIGGLER</h2>
     <div class="big" id="jigState"></div>
@@ -173,6 +179,12 @@ function render() {
   const s = state; show("dash");
   $("pc").textContent = s.pc;
   $("updated").textContent = "Updated " + s.at + " · HashBoard " + s.version;
+  const v = s.vpn;
+  $("vpnCard").classList.toggle("hidden", !v || v.provider === "none");
+  if (v) {
+    $("vpnState").textContent = v.state;
+    $("vpnDetail").textContent = [v.problem, v.note, v.allowance, v.users.length ? "Used by " + v.users.join(", ") : ""].filter(x => x).join(" · ");
+  }
   const j = s.jiggler;
   $("jigState").textContent = j.running ? "Keeping the PC awake" : "Off";
   $("jigDetail").textContent = j.running ? ("Until " + j.until + " (" + j.left + " left)" + (j.night ? " · night mode" : "") + (j.byAgent ? " · started by an agent" : ""))

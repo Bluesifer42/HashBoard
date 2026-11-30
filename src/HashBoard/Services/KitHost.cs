@@ -86,6 +86,32 @@ public sealed class KitHost : IKitHost
 
     public void Refresh() => (Application.Current.MainWindow as MainWindow)?.RefreshNow();
 
+    public IKitVpn Vpn => _vpn ??= new KitVpn(_host);
+    KitVpn? _vpn;
+
+    sealed class KitVpn : IKitVpn
+    {
+        readonly AppHost _host;
+        public KitVpn(AppHost host) => _host = host;
+        public string Proxy => _host.Vpn.Proxy;
+        public KitVpnStatus Status()
+        {
+            var c = _host.Vpn.Control; var st = c.Last;
+            return new KitVpnStatus
+            {
+                Provider = c.Settings.Provider, On = st.Connected, Connecting = st.Connecting || c.Busy.Length > 0,
+                Location = st.Connected ? st.Location : c.Settings.Location, Automatic = c.Settings.Automatic,
+                DataLeft = st.DataLeft, Problem = c.Problem(),
+            };
+        }
+        public async Task<(bool Ok, string Why)> NeedAsync(string who, TimeSpan wait)
+        {
+            var (route, why) = await _host.Vpn.Control.NeedAsync(who, wait);
+            _host.Vpn.Poke();
+            return (route != null, why);
+        }
+    }
+
     /// <summary>A kit service spec as HashBoard's own service definition, on top of an existing one (blank = keep).</summary>
     public static ServiceDef ToDef(ServiceSpec s, ServiceDef? existing)
     {

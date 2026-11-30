@@ -11,7 +11,7 @@ namespace HashBoard.Kit;
 public static class KitVersion
 {
     public const int Major = 1;
-    public const int Minor = 0;
+    public const int Minor = 1;      // 1.1: Board.Host.Vpn
     public static string Text => $"{Major}.{Minor}";
 
     /// <summary>Whether a module that needs kit <paramref name="needed"/> ("1.0") runs on this kit.</summary>
@@ -101,6 +101,42 @@ public interface IKitHost
     void ShowPage(string key);
     /// <summary>Asks the open pages to refresh (e.g. after a module changed something the sidebar shows).</summary>
     void Refresh();
+
+    /// <summary>The VPN (kit 1.1): send only what needs it through its route; everything else stays off it.</summary>
+    IKitVpn Vpn { get; }
+}
+
+/// <summary>
+/// The VPN, as a module may use it (kit 1.1). Whatever needs the VPN goes through the route (a SOCKS5 proxy on this PC,
+/// <see cref="Proxy"/>): it only ever leaves through the VPN, and is refused when the VPN can't come up. Automatic mode
+/// switches the VPN on when something needs it and off again afterwards; the owner's settings are on the VPN page.
+/// </summary>
+public interface IKitVpn
+{
+    /// <summary>What to put in a program's proxy setting, e.g. "socks5h://127.0.0.1:9119". Add a user name to say who
+    /// is using it on the VPN page ("socks5h://mymodule:x@127.0.0.1:9119").</summary>
+    string Proxy { get; }
+    /// <summary>How it is now.</summary>
+    KitVpnStatus Status();
+    /// <summary>Something needs the VPN: switch it on (automatic) and wait for it, up to <paramref name="wait"/>.
+    /// (true, "") when it is up; else (false, why not, in words for the owner).</summary>
+    Task<(bool Ok, string Why)> NeedAsync(string who, TimeSpan wait);
+}
+
+/// <summary>The VPN as it is now. A class (not a record), so later kits can add to it.</summary>
+public sealed class KitVpnStatus
+{
+    /// <summary>windscribe, adapter (another VPN HashBoard only watches) or none.</summary>
+    public string Provider { get; init; } = "";
+    public bool On { get; init; }
+    public bool Connecting { get; init; }
+    /// <summary>Where it is connected (or where automatic mode will connect).</summary>
+    public string Location { get; init; } = "";
+    public bool Automatic { get; init; }
+    /// <summary>This month's allowance left, when the plan has one (bytes).</summary>
+    public long? DataLeft { get; init; }
+    /// <summary>Why it can't be used right now, in words ("" when nothing is wrong).</summary>
+    public string Problem { get; init; } = "";
 }
 
 /// <summary>HashBoard's services, as a module may see and use them.</summary>

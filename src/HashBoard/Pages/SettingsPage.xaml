@@ -26,6 +26,7 @@
                     <CheckBox x:Name="ToolProjects" Tag="projects" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Projects" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolServices" Tag="services" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Services" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolMedia" Tag="media" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Media" Click="Tool_Click"/>
+                    <CheckBox x:Name="ToolVpn" Tag="vpn" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="VPN" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolJiggler" Tag="jiggler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Jiggler" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolScheduler" Tag="scheduler" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Scheduler" Click="Tool_Click"/>
                     <CheckBox x:Name="ToolKeys" Tag="keys" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Keys" Click="Tool_Click"/>

@@ -18,7 +18,7 @@ namespace HashBoard.Services;
 public static class ModuleLoader
 {
     static readonly Regex IdRule = new("^[a-z][a-z0-9-]{0,29}$");
-    static readonly string[] Reserved = { "home", "foryou", "projects", "services", "jiggler", "scheduler", "keys", "notes", "settings", "media", "modules", "setup" };
+    static readonly string[] Reserved = { "home", "foryou", "projects", "services", "jiggler", "scheduler", "keys", "notes", "settings", "media", "vpn", "modules", "setup" };
     static readonly List<IHashBoardModule> _loaded = new();
     static readonly List<string> _folders = new();
     static readonly Dictionary<string, (string Folder, ModuleManifest? Manifest)> _from = new();

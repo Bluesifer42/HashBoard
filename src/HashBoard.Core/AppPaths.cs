@@ -135,6 +135,8 @@ public sealed class Settings
     public VoiceSettings Voice { get; set; } = new();
     public AgentSettings Agent { get; set; } = new();
     public JellyfinSettings Jellyfin { get; set; } = new();
+    /// <summary>The VPN (VPN page): which one, where, and automatic on/off.</summary>
+    public VpnSettings Vpn { get; set; } = new();
     /// <summary>Modules added (by id). A module's services and page are there only while it is added.</summary>
     public List<string> Modules { get; set; } = new();
     /// <summary>Modules the owner removed on purpose, so they are never added back by themselves.</summary>
@@ -143,7 +145,7 @@ public sealed class Settings
     public StoreSettings Store { get; set; } = new();
 
     /// <summary>The tools that can be hidden from the sidebar (Home and Settings are always shown).</summary>
-    public static readonly string[] Tools = { "projects", "foryou", "services", "media", "jiggler", "scheduler", "keys", "notes" };
+    public static readonly string[] Tools = { "projects", "foryou", "services", "media", "vpn", "jiggler", "scheduler", "keys", "notes" };
     /// <summary>Tools the owner chose to hide. Hiding only hides the page; the tool keeps working.</summary>
     public List<string> HiddenTools { get; set; } = new();
     public bool Shows(string tool) => !HiddenTools.Contains(tool, StringComparer.OrdinalIgnoreCase);

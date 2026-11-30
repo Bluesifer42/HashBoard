@@ -280,6 +280,18 @@ public sealed class PhoneServer : IDisposable
                 port = i.Def.TailnetHttps ? ServiceRules.Port(i.Def) : 0,     // it has its own HTTPS page on the tailnet
             }),
             pausedUntil = paused == null ? "" : PauseRules.Describe(paused, now),
+            // the VPN: on/off, where, the allowance, what is using it (program names only)
+            vpn = _host.Settings.Shows("vpn") ? new
+            {
+                provider = _host.Vpn.Control.Settings.Provider,
+                state = _host.Vpn.Headline(),
+                on = _host.Vpn.Control.Last.Connected,
+                note = _host.Vpn.Control.AutoNote(),
+                allowance = _host.Vpn.Allowance(),
+                problem = _host.Vpn.Control.Problem(),
+                users = _host.Vpn.Gate.Users().Where(u => now - u.LastUsed < TimeSpan.FromHours(1)).Select(u => u.Name)
+                        .Concat(_host.Vpn.Control.Askers().Select(a => a.Who)).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToArray(),
+            } : null,
             // Running now: downloads and other jobs tools are doing (and ones that just finished)
             tasks = _host.Tasks.Current(now).Select(t => new
             {
