@@ -1639,6 +1639,34 @@ Ok.
     finally { try { File.Delete(statePath); } catch { } }
 }
 
+// ------------------------------------------------------------------ Jackett's proxy setting
+{
+    // Jackett's SOCKS library fails every request, without an error, when the proxy's user name or password is
+    // missing from its settings file (null), so every search came back empty. The watch must say so.
+    var jf = Path.Combine(Path.GetTempPath(), "hb-jackett-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        var noConns = () => Enumerable.Empty<TcpConn>();
+        var jw = new JackettWatch(9119, jf, noConns, _ => null);
+        Check("jackett: no settings file = not installed, nothing to say", !jw.Installed && jw.Problem() == "");
+        File.WriteAllText(jf, """{"ProxyType":0,"ProxyUrl":"","ProxyPort":null,"ProxyUsername":null,"ProxyPassword":null}""");
+        Check("jackett: not pointed at the route = says how to set it, user name included",
+            !jw.PointsAtRoute() && jw.Problem().Contains("SOCKS5") && jw.Problem().Contains("9119") && jw.Problem().Contains("username jackett"));
+        File.WriteAllText(jf, """{"ProxyType":2,"ProxyUrl":"127.0.0.1","ProxyPort":9119,"ProxyUsername":null,"ProxyPassword":null}""");
+        Check("jackett: pointed at the route but no user name saved = searches would all come back empty, and it says so",
+            jw.PointsAtRoute() && !jw.HasProxySignIn() && jw.Problem().Contains("every Jackett search comes back empty"));
+        File.WriteAllText(jf, """{"ProxyType":2,"ProxyUrl":"127.0.0.1","ProxyPort":9119,"ProxyUsername":"jackett","ProxyPassword":null}""");
+        Check("jackett: a user name without a password is still broken", !jw.HasProxySignIn() && jw.Problem().Length > 0);
+        File.WriteAllText(jf, """{"ProxyType":2,"ProxyUrl":"127.0.0.1","ProxyPort":9119}""");
+        Check("jackett: the two settings missing altogether is the same", !jw.HasProxySignIn());
+        File.WriteAllText(jf, """{"ProxyType":2,"ProxyUrl":"127.0.0.1","ProxyPort":9119,"ProxyUsername":"","ProxyPassword":""}""");
+        Check("jackett: empty (but saved) user name and password work", jw.HasProxySignIn() && jw.Problem() == "");
+        File.WriteAllText(jf, """{"ProxyType":2,"ProxyUrl":"127.0.0.1","ProxyPort":9119,"ProxyUsername":"jackett","ProxyPassword":"x"}""");
+        Check("jackett: set up properly = nothing to say", jw.PointsAtRoute() && jw.HasProxySignIn() && jw.Problem() == "");
+    }
+    finally { try { File.Delete(jf); } catch { } }
+}
+
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 

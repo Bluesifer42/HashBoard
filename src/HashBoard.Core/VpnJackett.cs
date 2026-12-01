@@ -55,6 +55,24 @@ public sealed class JackettWatch
         catch (Exception) { return false; }
     }
 
+    /// <summary>
+    /// Are the proxy's user name and password both saved (even empty)? Jackett's SOCKS library refuses to work when
+    /// either is missing (null in its settings file, which is what a hand-edited file has): every request then fails
+    /// inside Jackett before it reaches the route, Jackett's "all" search drops the failures without logging them, and
+    /// every search comes back empty in a few milliseconds. Found 2026-12-01 after five days of empty searches.
+    /// </summary>
+    public bool HasProxySignIn()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(_config));
+            var r = doc.RootElement;
+            return r.TryGetProperty("ProxyUsername", out var u) && u.ValueKind == JsonValueKind.String
+                && r.TryGetProperty("ProxyPassword", out var p) && p.ValueKind == JsonValueKind.String;
+        }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>One look at Jackett's own connections; true when a new one went straight out (from home).</summary>
     public bool Look(DateTime now)
     {
@@ -84,7 +102,9 @@ public sealed class JackettWatch
     {
         if (!Installed) return "";
         if (!PointsAtRoute())
-            return $"Jackett isn't set to go online through the VPN route: in Jackett's settings set Proxy type SOCKS5, Proxy URL 127.0.0.1, Proxy port {_port}.";
+            return $"Jackett isn't set to go online through the VPN route: in Jackett's settings set Proxy type SOCKS5, Proxy URL 127.0.0.1, Proxy port {_port}, Proxy username jackett and any password.";
+        if (!HasProxySignIn())
+            return "Jackett's proxy setting has no user name or password saved, and without both every Jackett search comes back empty (it fails inside Jackett, without an error). In Jackett's settings set Proxy username to jackett and any password, save, and restart Jackett.";
         if (WentHomeAt is DateTime at)
             return $"Jackett went online from your home connection at {at:HH:mm} without going through the VPN route.";
         return "";
