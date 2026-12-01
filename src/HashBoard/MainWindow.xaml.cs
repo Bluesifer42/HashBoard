@@ -1569,6 +1569,11 @@ public static class Snapshotter
                 && (string)vp.SwitchBtn.Content == "Disconnect");
             Check("vpn page: the allowance, and the route check in places only: " + vp.AllowanceText.Text + " | " + vp.ProofText.Text,
                 vp.AllowanceText.Text.Contains("left") && vp.ProofText.Text.Contains("US (EWR)") && !vp.ProofText.Text.Contains("198.51"));
+            vp.LookBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            for (int i = 0; i < 100 && !vp.LookedText.Text.StartsWith("Checked "); i++) Pump(Task.Delay(100));
+            Check("vpn page: Check now reads the figures at once and says when: " + vp.LookedText.Text,
+                vp.LookRow.Visibility == Visibility.Visible && vp.LookedText.Text.StartsWith("Checked ") && vp.LookedText.Text.Contains("own figures") && vp.LookBtn.IsEnabled);
+            Shot("40b-vpn-checked");
             var need = Hb("vpn", "need", "--for", "screen check", "--json");
             Check("hb vpn need: answers with the route to use: " + need.Text,
                 need.Code == 0 && need.Text.Contains("\"proxy\":\"socks5h://127.0.0.1:39129\"") && need.Text.Contains("\"on\":true"));

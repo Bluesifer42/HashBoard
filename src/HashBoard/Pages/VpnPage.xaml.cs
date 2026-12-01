@@ -8,8 +8,8 @@ namespace HashBoard.Pages;
 
 public partial class VpnPage : UserControl, IPage
 {
-    string _chipSig = "", _usersSig = "";
-    bool _busy;
+    string _chipSig = "", _usersSig = "", _looked = "";
+    bool _busy, _looking;
 
     public VpnPage()
     {
@@ -32,6 +32,9 @@ public partial class VpnPage : UserControl, IPage
         ProblemText.Visibility = problem.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AllowanceText.Text = v.Allowance();
         AllowanceText.Visibility = AllowanceText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LookRow.Visibility = s.Provider == "windscribe" && st.Installed ? Visibility.Visible : Visibility.Collapsed;
+        LookBtn.IsEnabled = !_looking;
+        LookedText.Text = _looked;
         AppText.Text = s.Provider switch
         {
             "windscribe" => !st.Installed ? "Windscribe isn't installed."
@@ -139,6 +142,24 @@ public partial class VpnPage : UserControl, IPage
     {
         _busy = true; Refresh();
         try { await V.CheckAsync(); } finally { _busy = false; Refresh(); }
+    }
+
+    /// <summary>
+    /// "Check now": read the VPN's figures at once instead of at the next look. It reads what the Windscribe app
+    /// itself knows (its command line has no "ask your servers again"), which is said here once it has been pressed.
+    /// </summary>
+    async void Look_Click(object sender, RoutedEventArgs e)
+    {
+        _looking = true; _looked = "Checking..."; Refresh();
+        bool ok;
+        try { ok = await V.LookNowAsync(); }
+        finally { _looking = false; }
+        var st = V.Control.Last;
+        _looked = !ok ? "Windscribe didn't answer in time. HashBoard keeps asking by itself."
+            : !st.AppRunning ? $"Checked {DateTime.Now:HH:mm}. Windscribe is closed, so there are no figures to read."
+            : st.DataUsed == null ? $"Checked {DateTime.Now:HH:mm}. Windscribe gave no figures" + (st.LoggedIn == false ? " (it isn't signed in)." : ".")
+            : $"Checked {DateTime.Now:HH:mm}. These are the Windscribe app's own figures: if they look out of date after an upgrade, sign out and back in there.";
+        Refresh();
     }
 
     async void Firewall_Click(object sender, RoutedEventArgs e) => await Run(V.SetFirewallAsync(false));

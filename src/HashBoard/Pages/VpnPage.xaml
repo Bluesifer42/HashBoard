@@ -29,6 +29,12 @@
                                 <TextBlock x:Name="AutoText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                 <TextBlock x:Name="ProblemText" Style="{StaticResource Error}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
                                 <TextBlock x:Name="AllowanceText" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <!-- The allowance is read every few seconds anyway; this reads it now (after an upgrade, or a new month). -->
+                                <DockPanel x:Name="LookRow" Margin="0,6,0,0" LastChildFill="True">
+                                    <Button x:Name="LookBtn" DockPanel.Dock="Left" Style="{StaticResource BtnGhost}" VerticalAlignment="Top" Content="Check now" Click="Look_Click"
+                                            ToolTip="Read Windscribe's figures again now (what the Windscribe app itself knows)"/>
+                                    <TextBlock x:Name="LookedText" Style="{StaticResource MutedText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </DockPanel>
                                 <TextBlock x:Name="AppText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 <TextBlock x:Name="ProofText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                             </StackPanel>

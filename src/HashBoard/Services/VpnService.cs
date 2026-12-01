@@ -72,6 +72,25 @@ public sealed class VpnService : IDisposable
     /// <summary>Look again now (after a button, or a setting changed).</summary>
     public void Poke() => _poke.Set();
 
+    long _looks;
+
+    /// <summary>
+    /// The "Check now" button: read the VPN's state and figures at once, instead of at the loop's next look. True once
+    /// a look that started after this call has come back (false if the VPN's program took too long to answer).
+    /// </summary>
+    public async Task<bool> LookNowAsync()
+    {
+        long before = Interlocked.Read(ref _looks);
+        Poke();
+        // two looks: one may have been under way already when the button was pressed
+        for (int i = 0; i < 150 && Interlocked.Read(ref _looks) < before + 2; i++)
+        {
+            await Task.Delay(100);
+            if (i % 10 == 9) Poke();
+        }
+        return Interlocked.Read(ref _looks) >= before + 2;
+    }
+
     void Loop()
     {
         Thread.Sleep(1500);
@@ -80,6 +99,7 @@ public sealed class VpnService : IDisposable
             try
             {
                 Control.Tick();
+                Interlocked.Increment(ref _looks);
                 var now = DateTime.Now;
                 if (now - _jackettAt > TimeSpan.FromMinutes(1) && Jackett.Installed)
                 {
