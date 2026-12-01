@@ -51,7 +51,9 @@ finally {
     Remove-Item $marker -ErrorAction SilentlyContinue
     if ($running.Count -gt 0 -and -not $NoStart) {
         # --restore: back exactly as it was (window open where it was, on the same page - or in the tray). Started
-        # through hb, on its own, so whatever ran this script can't take HashBoard down with it later.
+        # through hb, which asks the Windows desktop to start it: it is then the user's own program, saving to the real
+        # AppData (not a packaged app's private copy, when an agent in the Claude app ran this script), and whatever
+        # ran this script can't take it down later. If that fails, HashBoard hands itself over to the desktop.
         & $hb __launch --restore | Out-Null
         if ($LASTEXITCODE -ne 0) { Start-Process $exe -ArgumentList '--restore' }
         Write-Host 'HashBoard restarted as it was (window or tray).' -ForegroundColor Green

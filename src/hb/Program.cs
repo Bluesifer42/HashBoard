@@ -97,9 +97,10 @@ if (response.Code == 0) Console.WriteLine(response.Text); else Console.Error.Wri
 return response.Code;
 
 /// <summary>
-/// Starts HashBoard on its own: out of the job whatever started hb is in (an agent's shell, a script), when that job
-/// allows it, so stopping that shell or script can never stop HashBoard. If the job doesn't allow it, HashBoard is
-/// started inside it after all. (Started=false only when Windows couldn't start it at all.)
+/// Starts HashBoard on its own: through the Windows desktop, so it is the user's own program (its data goes to the
+/// real folders, and stopping the shell or script that ran hb can never stop it). Without a desktop to ask it is
+/// started directly, out of the caller's job when that job allows it, inside it otherwise.
+/// (Started=false only when Windows couldn't start it at all.)
 /// </summary>
 static class Launch
 {
@@ -126,9 +127,21 @@ static class Launch
 
     public static (bool Started, bool OnItsOwn) Start(string exe, IEnumerable<string> args)
     {
-        var line = new System.Text.StringBuilder(Quote(exe));
-        foreach (var a in args) line.Append(' ').Append(Quote(a));
+        var list = args.ToList();
         string? dir = Path.GetDirectoryName(exe);
+
+        // The real HashBoard is started by the Windows desktop, never as a child of whatever ran hb: started from
+        // inside a packaged app (an agent's shell in the Claude app), it would save its data in that app's private
+        // copy of AppData instead of the real folder (see DesktopStart). A test copy (--data / HASHBOARD_DATA) keeps
+        // its own folder and needs this shell's environment, so it is started directly.
+        bool testCopy = list.Any(a => a.Equals("--data", StringComparison.OrdinalIgnoreCase))
+                        || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HASHBOARD_DATA"));
+        if (!testCopy && DesktopStart.Start(exe, list, dir)) return (true, true);
+
+        // No desktop to ask (or a test copy): start it directly. A real HashBoard that finds itself inside a packaged
+        // app hands itself over to the desktop at start-up, so this path can't split the data either.
+        var line = new System.Text.StringBuilder(Quote(exe));
+        foreach (var a in list) line.Append(' ').Append(Quote(a));
         foreach (bool leave in new[] { true, false })
         {
             var si = new STARTUPINFOW { cb = Marshal.SizeOf<STARTUPINFOW>() };
@@ -144,7 +157,7 @@ static class Launch
         return (false, false);
     }
 
-    static string Quote(string a) => a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '"' }) < 0 ? a : "\"" + a.Replace("\"", "\\\"") + "\"";
+    static string Quote(string a) => DesktopStart.Quote(a);
 }
 
 /// <summary>

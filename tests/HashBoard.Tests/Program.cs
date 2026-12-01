@@ -543,6 +543,14 @@ Check("data folder: an explicit folder wins", AppPaths.ResolveDataDir(@"D:\test-
 Check("data folder: then HASHBOARD_DATA", AppPaths.ResolveDataDir(null, @"E:\env", @"F:\chosen", dfDefault) == Path.GetFullPath(@"E:\env"));
 Check("data folder: then the folder the owner moved it to", AppPaths.ResolveDataDir(null, null, @"F:\chosen", dfDefault) == Path.GetFullPath(@"F:\chosen"));
 Check("data folder: blank values are ignored, otherwise the default", AppPaths.ResolveDataDir(" ", "", "  ", dfDefault) == Path.GetFullPath(dfDefault));
+// Starting HashBoard through the desktop: its arguments go as one string, quoted the way Windows reads them back.
+Check("desktop start: plain arguments are left as they are", DesktopStart.Join(new[] { "--restore", "--handed-over" }) == "--restore --handed-over");
+Check("desktop start: a path with a space is quoted", DesktopStart.Quote(@"D:\My Data\x.jwick") == "\"D:\\My Data\\x.jwick\"");
+Check("desktop start: a folder ending in a backslash keeps its closing quote", DesktopStart.Quote(@"D:\My Data\") == "\"D:\\My Data\\\\\"");
+Check("desktop start: a quote inside is escaped, an empty argument survives",
+    DesktopStart.Quote("say \"hi\"") == "\"say \\\"hi\\\"\"" && DesktopStart.Quote("") == "\"\"");
+Check("desktop start: asking where files land never throws and leaves no probe behind",
+    DesktopStart.Redirected() is bool && !Directory.EnumerateFiles(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".hashboard-probe-*").Any());
 Check("jiggler: a new run is 12 hours by default", new JigglerPrefs().Hours == 12);
 var jrBack = System.Text.Json.JsonSerializer.Deserialize<JigglerRun>(
     System.Text.Json.JsonSerializer.Serialize(new JigglerRun { StopAt = T("2026-11-24 01:00"), NightMode = true }, JsonFile.Options), JsonFile.Options)!;

@@ -17,7 +17,26 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var args = CliArgs.Parse(e.Args, "tray");
+        var args = CliArgs.Parse(e.Args, "tray", "handed-over");
+
+        // Started from inside a packaged app (an agent's shell in the Claude app, a script it ran)? Then everything
+        // saved under AppData would land in that app's private copy, and a HashBoard started by Windows itself would
+        // find the real folder empty (this happened on 2026-12-01). Hand over to the desktop before touching any data:
+        // it starts HashBoard again as the user's own program, and this copy closes. A test copy with its own folder
+        // is left alone, and a copy the desktop was already asked to start never asks again.
+        bool ownFolder = args.Get("data") != null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HASHBOARD_DATA"));
+        bool tool = args.Has("write-icon") || args.Has("mic-test") || args.Has("snap");
+        if (!ownFolder && !tool && !args.Has("handed-over") && DesktopStart.Redirected())
+        {
+            string? self = Environment.ProcessPath;
+            if (self == null || !DesktopStart.Start(self, e.Args.Append("--handed-over")))
+                MessageBox.Show("HashBoard was started from inside another app (an agent's shell), where Windows would keep its data " +
+                                "in that app's private storage instead of your own.\n\nIt couldn't hand itself over to Windows, so it " +
+                                "has not started. Start HashBoard from the Start menu instead.", "HashBoard", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Shutdown();
+            return;
+        }
+
         AppPaths.Use(args.Get("data"));
 
         // Writes the .exe icon file: the owner's artwork if it is built in, else the drawn mark.
