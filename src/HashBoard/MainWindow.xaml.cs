@@ -964,8 +964,8 @@ public static class Snapshotter
             var jig = Call("POST", "/api/jiggle", $"{{\"action\":\"start\",\"until\":\"{until}\"}}", key);
             Check("phone: the jiggler can be started until a time", jig.code == 200 && host.Jiggle.Snapshot().Running && host.Jiggle.Snapshot().StopAt.ToString("HH:mm") == until);
             host.Guard.Check();
-            Check("busy guard: stands aside while the jiggler runs, holding nothing and leaving the jiggler as it is: " + host.Guard.Describe(),
-                host.Guard.StandingBy && host.Guard.Hold == AwakeHold.None && host.Jiggle.Snapshot().StopAt.ToString("HH:mm") == until);
+            Check("busy guard: stands aside while the jiggler runs, holding Windows' keep-awake request under it (screen on) and leaving the jiggler as it is: " + host.Guard.Describe(),
+                host.Guard.StandingBy && host.Guard.Hold == AwakeHold.Screen && host.Jiggle.Snapshot().StopAt.ToString("HH:mm") == until);
             var later = DateTime.Now.AddHours(5).ToString("HH:mm");
             int nudges = host.Jiggle.Snapshot().WiggleCount;
             Call("POST", "/api/jiggle", $"{{\"action\":\"start\",\"until\":\"{later}\"}}", key);

@@ -165,9 +165,76 @@ internal sealed class MouseMover : IMouse
     readonly InputHooks _hooks;
     public MouseMover(InputHooks hooks) => _hooks = hooks;
 
+    public string? Blocker { get; private set; }
+
     public void Move(int dx, int dy)
     {
-        _hooks.MarkProbe();
+        // Windows drops the move without a word while an administrator window is in front. Then the hooks never see
+        // it either, which is not the hook's fault: no health probe, so it isn't "re-armed" for nothing.
+        Blocker = ForegroundBlocker.Check();
+        if (Blocker == null) _hooks.MarkProbe();
         mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, IntPtr.Zero);
+    }
+}
+
+/// <summary>
+/// Is the window in front one Windows protects from this program's mouse moves? Windows' rule (UIPI): an ordinary
+/// program can't send input to a window of a program running as administrator - Task Manager, Resource Monitor,
+/// installers - or to a Windows security screen. Only the foreground window matters, because injected moves go there.
+/// </summary>
+internal static class ForegroundBlocker
+{
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int value, int length, out int returned);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder name, ref int size);
+    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 0x0008;
+    const int TokenElevation = 20;
+
+    static readonly bool SelfElevated = Environment.IsPrivilegedProcess;
+    static uint _lastPid;
+    static string? _lastName;
+
+    /// <summary>The name of the administrator program in front, or null when nudges get through.</summary>
+    public static string? Check()
+    {
+        if (SelfElevated) return null;      // running as administrator itself: nothing is out of reach
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return null; // between windows for a moment, or a secure screen: nothing to name
+        GetWindowThreadProcessId(fg, out uint pid);
+        if (pid == 0) return null;
+        IntPtr p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (p == IntPtr.Zero) return null;
+        try
+        {
+            if (!OpenProcessToken(p, TOKEN_QUERY, out var token)) return null;
+            int elevated;
+            try { if (!GetTokenInformation(token, TokenElevation, out elevated, sizeof(int), out _)) return null; }
+            finally { CloseHandle(token); }
+            if (elevated == 0) return null;
+            if (pid != _lastPid) { _lastName = Name(p); _lastPid = pid; }
+            return _lastName;
+        }
+        finally { CloseHandle(p); }
+    }
+
+    /// <summary>"Task Manager", "Resource and Performance Monitor", ... (the program's own description), else its file name.</summary>
+    static string Name(IntPtr process)
+    {
+        var sb = new System.Text.StringBuilder(1024);
+        int size = sb.Capacity;
+        if (!QueryFullProcessImageName(process, 0, sb, ref size)) return "an administrator window";
+        string path = sb.ToString();
+        try
+        {
+            string? d = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription;
+            if (!string.IsNullOrWhiteSpace(d)) return d.Trim();
+        }
+        catch (Exception) { /* fall back to the file name */ }
+        return System.IO.Path.GetFileNameWithoutExtension(path);
     }
 }

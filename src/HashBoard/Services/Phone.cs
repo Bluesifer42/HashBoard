@@ -264,7 +264,8 @@ public sealed class PhoneServer : IDisposable
                 left = s.Running ? DurationParser.Short(s.StopAt - now) : "",
                 night = s.Running && s.NightMode,
                 byAgent = s.Running && s.ManagedBy == ManagedBy.Agent,
-                guard = _host.Guard.Hold != AwakeHold.None ? _host.Guard.Reason : "",
+                guard = !s.Running && _host.Guard.Hold != AwakeHold.None ? _host.Guard.Reason : "",
+                blocked = s.Running ? s.BlockedBy ?? "" : "",
             },
             services = _host.Services.Items.Select(i => new
             {

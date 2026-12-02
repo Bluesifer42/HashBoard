@@ -104,9 +104,18 @@ public sealed class JiggleService : IDisposable
         _controller = new JiggleController(new MouseMover(_hooks), _hooks);
         Coordinator = new JiggleCoordinator(_controller, JsonFile.Load<AgentRegistry>(_path));
         bool wasRunning = false;
+        string? blockedBy = null;
         _controller.Changed += () => _ui.BeginInvoke(() =>
         {
             var s = _controller.Snapshot();
+            // Say once when nudges start and stop being blocked by an administrator window, not on every nudge.
+            if (s.BlockedBy != blockedBy)
+            {
+                if (s.BlockedBy != null)
+                    Log.Write($"jiggler: nudges blocked - {s.BlockedBy} is in front and runs as administrator; Windows' keep-awake request holds the PC awake meanwhile");
+                else if (s.Running) Log.Write("jiggler: nudges landing again");
+                blockedBy = s.BlockedBy;
+            }
             // A run that ends by itself, or is stopped by hand or by input, is forgotten. One paused by a close is kept.
             if (wasRunning && !s.Running && !_closing) { ForgetRunState(); Stopped?.Invoke(s.StopReason); }
             wasRunning = s.Running;

@@ -69,7 +69,15 @@ public static class UntilParser
     }
 }
 
-public interface IMouse { void Move(int dx, int dy); }
+public interface IMouse
+{
+    void Move(int dx, int dy);
+    /// <summary>
+    /// What stopped the last nudge from landing, or null when it landed. Windows silently throws away an ordinary
+    /// program's mouse moves while an administrator window (Task Manager, Resource Monitor, an installer) is in front.
+    /// </summary>
+    string? Blocker => null;
+}
 
 /// <summary>Watches for REAL mouse/keyboard input (not the jiggler's own nudges).</summary>
 public interface IInputWatch
@@ -102,7 +110,8 @@ public sealed class JiggleOptions
 
 public sealed record JiggleSnapshot(
     bool Running, DateTime StopAt, int IntervalSeconds, bool Visible, bool AutoStop, ManagedBy ManagedBy,
-    int WiggleCount, DateTime? LastWiggleAt, string StopReason, DateTime StateSince, int HookRearms, bool Armed, bool NightMode);
+    int WiggleCount, DateTime? LastWiggleAt, string StopReason, DateTime StateSince, int HookRearms, bool Armed, bool NightMode,
+    int BlockedNudges = 0, string? BlockedBy = null);
 
 /// <summary>The jiggle loop. Driven by Tick(now) about four times a second; holds no timers of its own.</summary>
 public sealed class JiggleController
@@ -117,7 +126,8 @@ public sealed class JiggleController
     bool _running, _armed;
     DateTime _nextWiggle, _monitorAt, _stateSince = DateTime.Now;
     DateTime? _returnAt, _lastWiggle;
-    int _count;
+    int _count, _blocked;
+    string? _blockedBy;
     string _reason = "not started yet";
 
     public JiggleController(IMouse mouse, IInputWatch watch) { _mouse = mouse; _watch = watch; }
@@ -134,7 +144,7 @@ public sealed class JiggleController
             if (_running) StopCore("restarted", now);
             _o = options;
             _o.IntervalSeconds = Math.Max(1, options.IntervalSeconds);
-            _count = 0; _lastWiggle = null; _returnAt = null; _armed = false;
+            _count = 0; _blocked = 0; _blockedBy = null; _lastWiggle = null; _returnAt = null; _armed = false;
             _watch.Reset();
             if (_o.WatchInput) { _watch.Start(); _monitorAt = now.AddSeconds(Math.Max(0, _o.GraceSeconds)); }
             else _monitorAt = DateTime.MaxValue;
@@ -234,7 +244,8 @@ public sealed class JiggleController
     {
         lock (_gate)
             return new JiggleSnapshot(_running, _o.StopAt, _o.IntervalSeconds, _o.Visible, _o.AutoStop, _o.ManagedBy,
-                _count, _lastWiggle, _reason, _stateSince, _watch.Rearms, _armed, _running && _o.NightMode);
+                _count, _lastWiggle, _reason, _stateSince, _watch.Rearms, _armed, _running && _o.NightMode,
+                _blocked, _running ? _blockedBy : null);
     }
 
     void Wiggle(DateTime now)
@@ -251,6 +262,8 @@ public sealed class JiggleController
             _mouse.Move(1, 0);
             _mouse.Move(-1, 0);
         }
+        _blockedBy = _mouse.Blocker;
+        if (_blockedBy != null) _blocked++;
         _count++;
         _lastWiggle = now;
     }
@@ -370,6 +383,8 @@ public sealed class JiggleCoordinator
             sb.Append($" | {(s.ManagedBy == ManagedBy.Agent ? "agent-managed" : "user-managed")}");
             if ((s.AutoStop || s.NightMode) && !s.Armed) sb.Append(" | not yet watching for input");
             if (s.HookRearms > 0) sb.Append($" | input watcher re-armed {s.HookRearms}x");
+            if (s.BlockedBy != null) sb.Append($" | nudges blocked: {s.BlockedBy} is in front and runs as administrator (Windows' keep-awake request holds the PC awake meanwhile)");
+            else if (s.BlockedNudges > 0) sb.Append($" | {s.BlockedNudges} nudge(s) blocked by an administrator window earlier");
         }
         else
         {

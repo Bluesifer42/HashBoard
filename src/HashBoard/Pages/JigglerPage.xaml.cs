@@ -136,6 +136,9 @@ public partial class JigglerPage : UserControl, IPage
                 : "Hands off: it starts watching for real input in a few seconds.";
             string last = s.LastWiggleAt is DateTime w ? $", last at {w:HH:mm:ss}" : "";
             string rearm = s.HookRearms > 0 ? $" Input watcher re-armed {s.HookRearms}x." : "";
+            if (s.BlockedBy != null)
+                rearm += $" Nudges are blocked right now: {s.BlockedBy} is in front and runs as administrator, and Windows doesn't let "
+                    + "ordinary programs move the mouse over it. The PC is kept awake anyway, through Windows' own keep-awake request.";
             string who = (s.ManagedBy == ManagedBy.Agent ? " Started by an agent." : "") + (s.NightMode ? " Night mode is on." : "");
             Detail.Text = $"Stops at {s.StopAt:HH:mm} ({(s.StopAt.Date == now.Date ? "today" : s.StopAt.ToString("ddd"))}). "
                 + $"Nudged {s.WiggleCount} time{(s.WiggleCount == 1 ? "" : "s")}{last}, every {s.IntervalSeconds}s, {(s.Visible ? "visibly" : "invisibly")}. {watch}{who}{rearm}";

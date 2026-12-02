@@ -174,6 +174,31 @@ c.Start(new JiggleOptions { StopAt = t0.AddMinutes(1), IntervalSeconds = 10, Aut
 c.Stop("stopped manually", t0.AddMilliseconds(50));
 Check("stopping mid-hop puts the cursor back", mouse.Net == 0);
 
+// an administrator window in front (Task Manager, an installer): Windows throws the nudges away; the jiggler says so
+mouse = new FakeMouse(); watch = new FakeWatch();
+c = new JiggleController(mouse, watch);
+c.Start(new JiggleOptions { StopAt = t0.AddHours(1), IntervalSeconds = 10, AutoStop = false }, t0);
+Check("blocked: nothing blocked to begin with", c.Snapshot().BlockedBy == null && c.Snapshot().BlockedNudges == 0);
+mouse.Blocker = "Task Manager";
+c.Tick(t0.AddSeconds(10.1)); c.Tick(t0.AddSeconds(20.2));
+var bs = c.Snapshot();
+Check("blocked: names the window in front and counts the lost nudges", bs.BlockedBy == "Task Manager" && bs.BlockedNudges == 2 && bs.Running);
+var bco = new JiggleCoordinator(c, new AgentRegistry());
+Check("blocked: status says so: " + bco.Status(t0.AddSeconds(21)), bco.Status(t0.AddSeconds(21)).Contains("nudges blocked: Task Manager is in front and runs as administrator"));
+mouse.Blocker = null;
+c.Tick(t0.AddSeconds(30.3));
+bs = c.Snapshot();
+Check("blocked: clears when the window goes, the count stays for the summary", bs.BlockedBy == null && bs.BlockedNudges == 2);
+Check("blocked: status mentions the earlier ones", bco.Status(t0.AddSeconds(31)).Contains("2 nudge(s) blocked by an administrator window earlier"));
+mouse.Blocker = "Resource and Performance Monitor";
+c.Tick(t0.AddSeconds(40.4));
+c.Stop("stopped manually", t0.AddSeconds(41));
+bs = c.Snapshot();
+Check("blocked: a stopped jiggler names no window, but keeps the count", !bs.Running && bs.BlockedBy == null && bs.BlockedNudges == 3);
+c.Start(new JiggleOptions { StopAt = t0.AddHours(1), IntervalSeconds = 10, AutoStop = false }, t0);
+Check("blocked: a new run starts counting from nothing", c.Snapshot().BlockedNudges == 1 && c.Snapshot().BlockedBy == "Resource and Performance Monitor");
+mouse.Blocker = null; c.Stop("stopped manually", t0);
+
 // ------------------------------------------------------------------ agents
 mouse = new FakeMouse(); watch = new FakeWatch();
 var co = new JiggleCoordinator(new JiggleController(mouse, watch), new AgentRegistry());
@@ -1675,6 +1700,7 @@ sealed class FakeMouse : IMouse
     public List<int> Moves = new();
     public int Net => Moves.Sum();
     public void Move(int dx, int dy) => Moves.Add(dx);
+    public string? Blocker { get; set; }
 }
 
 /// <summary>A screen that just remembers everything that was written to it, and when.</summary>

@@ -187,7 +187,8 @@ function render() {
   }
   const j = s.jiggler;
   $("jigState").textContent = j.running ? "Keeping the PC awake" : "Off";
-  $("jigDetail").textContent = j.running ? ("Until " + j.until + " (" + j.left + " left)" + (j.night ? " · night mode" : "") + (j.byAgent ? " · started by an agent" : ""))
+  $("jigDetail").textContent = j.running ? ("Until " + j.until + " (" + j.left + " left)" + (j.night ? " · night mode" : "") + (j.byAgent ? " · started by an agent" : "")
+      + (j.blocked ? " · nudges blocked while " + j.blocked + " (running as administrator) is in front; still kept awake" : ""))
     : (j.guard ? "Not jiggling, but the busy guard is keeping it awake: " + j.guard + "." : "The PC sleeps on its normal timer.");
   $("jigStart").classList.toggle("hidden", j.running);
   $("jigStop").classList.toggle("hidden", !j.running);

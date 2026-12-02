@@ -39,8 +39,14 @@ public sealed class BusyGuardService : IDisposable
     public string Reason => _decider.Reason;
     JigglerPrefs Prefs => _host.Settings.Jiggler;
 
-    /// <summary>True while a jiggler runs: the guard then holds nothing and looks at nothing.</summary>
+    /// <summary>
+    /// True while a jiggler runs: the guard then looks at nothing and holds one thing - Windows' keep-awake request with
+    /// the screen on, under the jiggler, because Windows throws the jiggler's nudges away while an administrator window
+    /// (Task Manager, an installer) is in front and would otherwise let the PC sleep. It never changes the jiggler.
+    /// </summary>
     public bool StandingBy => _standingBy;
+
+    const string UnderJiggler = "the jiggler is running (this holds the PC awake even when an administrator window blocks its nudges)";
 
     public void Start()
     {
@@ -53,20 +59,26 @@ public sealed class BusyGuardService : IDisposable
     /// <summary>One look. Runs on the UI thread, which lives as long as the app, so the keep-awake request stays held.</summary>
     public void Check()
     {
-        if (!Prefs.BusyGuard) { _standingBy = false; Apply(AwakeHold.None); return; }
-        // A running jiggler is in charge. The guard never changes, stops or overrides it, and holds nothing of its own
-        // alongside it; it only takes over again once the jiggler has stopped.
+        // A running jiggler is in charge. The guard never changes, stops or overrides it; it only holds Windows' own
+        // keep-awake request underneath it (even with the busy guard switched off, since this is the jiggler's safety
+        // net), and takes over its own looking again once the jiggler has stopped.
         if (_host.Jiggle.Snapshot().Running)
         {
-            Apply(AwakeHold.None);
             if (!_standingBy) { _standingBy = true; Log.Write("busy guard: standing by while the jiggler runs"); Changed?.Invoke(); }
+            Apply(AwakeHold.Screen, UnderJiggler);
             return;
         }
-        if (_standingBy) { _standingBy = false; Log.Write("busy guard: the jiggler stopped, so it is looking again"); Changed?.Invoke(); }
+        if (_standingBy)
+        {
+            _standingBy = false;
+            if (Prefs.BusyGuard) Log.Write("busy guard: the jiggler stopped, so it is looking again");
+            Changed?.Invoke();
+        }
+        if (!Prefs.BusyGuard) { Apply(AwakeHold.None, ""); return; }
         var signals = new List<BusySignal>();
         try { signals.AddRange(Look()); }
         catch (Exception ex) { Log.Write("busy guard look failed: " + ex.Message); }
-        Apply(_decider.Update(signals, DateTime.Now));
+        Apply(_decider.Update(signals, DateTime.Now), _decider.Reason);
     }
 
     IEnumerable<BusySignal> Look()
@@ -140,7 +152,7 @@ public sealed class BusyGuardService : IDisposable
         return Directory.Exists(fallback) ? fallback : null;
     }
 
-    void Apply(AwakeHold hold)
+    void Apply(AwakeHold hold, string reason)
     {
         if (hold == _applied) return;
         SetThreadExecutionState(hold switch
@@ -151,15 +163,16 @@ public sealed class BusyGuardService : IDisposable
         });
         Log.Write(hold == AwakeHold.None
             ? "busy guard: let go; the PC sleeps on its normal timer"
-            : $"busy guard: holding ({(hold == AwakeHold.Screen ? "PC awake, screen on" : "PC awake")}) - {_decider.Reason}");
+            : $"busy guard: holding ({(hold == AwakeHold.Screen ? "PC awake, screen on" : "PC awake")}) - {reason}");
         _applied = hold;
         Changed?.Invoke();
     }
 
     public string Describe()
     {
+        if (_standingBy) return "Busy guard: standing by while the jiggler runs, holding Windows' keep-awake request under it "
+            + "(screen on), so the PC stays awake even while an administrator window blocks the nudges.";
         if (!Prefs.BusyGuard) return "Busy guard: off.";
-        if (_standingBy) return "Busy guard: standing by while the jiggler runs (it never changes or overrides the jiggler).";
         string reason = _decider.Reason + (_decider.WindingDown ? ", just finished; letting go in a few minutes" : "");
         return _applied switch
         {

@@ -79,7 +79,8 @@ public sealed class AppHost : IDisposable
             bool quiet = reason is "stopped manually" or "stopped by real user input" or "restarted" or "HashBoard closed" or "reset";
             var s = Jiggle.Snapshot();
             string summary = $"{s.WiggleCount} nudge{(s.WiggleCount == 1 ? "" : "s")}, one every {s.IntervalSeconds}s"
-                + (s.HookRearms > 0 ? $"; the input watcher had to be re-armed {s.HookRearms} time{(s.HookRearms == 1 ? "" : "s")} (normal, it heals itself)" : "") + ".";
+                + (s.HookRearms > 0 ? $"; the input watcher had to be re-armed {s.HookRearms} time{(s.HookRearms == 1 ? "" : "s")} (normal, it heals itself)" : "")
+                + (s.BlockedNudges > 0 ? $"; {s.BlockedNudges} nudge{(s.BlockedNudges == 1 ? " was" : "s were")} blocked by an administrator window in front (the PC was kept awake through Windows instead)" : "") + ".";
             Log.Write($"jiggler stopped: {reason}. {summary}");
             Notifier.Add("jiggler", "Jiggler stopped: " + reason, summary, toast: !quiet && reason != "last agent detached");
         };
