@@ -1086,10 +1086,10 @@ Check("projects: access levels are read as none / track / read, and nothing else
 {
     var plain = new ServiceDef { Name = "hub", Command = "x", HealthUrl = "http://127.0.0.1:8787/health" };
     var fronted = new ServiceDef { Name = "hub", Command = "x", HealthUrl = "http://127.0.0.1:8787/health", TailnetHttps = true };
-    var tsFront = new[] { new IPEndPoint(IPAddress.Parse("100.96.217.28"), 8787), new IPEndPoint(IPAddress.Parse("fd7a:115c:a1e0::8a01:d9e7"), 8787) };
+    var tsFront = new[] { new IPEndPoint(IPAddress.Parse("100.101.102.103"), 8787), new IPEndPoint(IPAddress.Parse("fd7a:115c:a1e0::8a01:d9e7"), 8787) };
     var local = new[] { new IPEndPoint(IPAddress.Loopback, 8787) };
     Check("tailnet https: Tailscale addresses are recognised (and nothing else is)",
-        ServiceRules.IsTailscaleAddress(IPAddress.Parse("100.96.217.28")) && ServiceRules.IsTailscaleAddress(IPAddress.Parse("100.127.0.1"))
+        ServiceRules.IsTailscaleAddress(IPAddress.Parse("100.101.102.103")) && ServiceRules.IsTailscaleAddress(IPAddress.Parse("100.127.0.1"))
         && !ServiceRules.IsTailscaleAddress(IPAddress.Parse("100.128.0.1")) && !ServiceRules.IsTailscaleAddress(IPAddress.Parse("192.168.1.10"))
         && ServiceRules.IsTailscaleAddress(IPAddress.Parse("fd7a:115c:a1e0::1")) && !ServiceRules.IsTailscaleAddress(IPAddress.Loopback));
     Check("tailnet https: Tailscale's own front door doesn't block starting the service; anything on 127.0.0.1 still does",
@@ -1270,7 +1270,7 @@ Ok.
         JellyfinExe = @"D:\Jellyfin\server\jellyfin\jellyfin.exe", ServiceName = "jellyfin", ServiceAutoStart = true, ServiceRunning = true,
         Answer = new JellyfinInfo("Home Media", "10.11.11", true), OldStartups = { "task:JellyfinServer" }, HashBoardAtSignIn = true,
         Networks = { new NetProfile("Mango Pip", "Wi-Fi", 12, "Public"), new NetProfile("Tailscale", "Tailscale", 20, "Public") },
-        Rules = rel, Tailscale = new TailscaleState(true, true, "pc.tail1234.ts.net", "100.96.1.2", ""), LanAddresses = { "192.168.1.186" },
+        Rules = rel, Tailscale = new TailscaleState(true, true, "pc.tail1234.ts.net", "100.96.1.2", ""), LanAddresses = { "192.168.1.50" },
     };
     var steps = MediaSetup.AdminSteps(report, tidyOld: true, new[] { 12, 20 });
     Check("media: the admin steps: remove the old rule, add the three missing ones, remove the old task, make the Wi-Fi private (never Tailscale's adapter)",
@@ -1314,7 +1314,7 @@ Ok.
         && nothing.Last().Actions.SequenceEqual(new[] { MediaAction.GetTailscale }));
     var (homeUrls, anywhere) = MediaSetup.Addresses(report);
     Check("media: the addresses for phones and TVs: home network and tailnet",
-        homeUrls.SequenceEqual(new[] { "http://192.168.1.186:8096" }) && anywhere.SequenceEqual(new[] { "http://pc.tail1234.ts.net:8096", "http://100.96.1.2:8096" }));
+        homeUrls.SequenceEqual(new[] { "http://192.168.1.50:8096" }) && anywhere.SequenceEqual(new[] { "http://pc.tail1234.ts.net:8096", "http://100.96.1.2:8096" }));
 }
 
 // ------------------------------------------------------------------ who is watching Jellyfin (made-up answers; no real Jellyfin)
@@ -1513,8 +1513,8 @@ Ok.
     Check("vpn gate: listening on 127.0.0.1", gate.Listening);
     Check("vpn gate: home-network address refused without asking for the VPN", Ask(V4("192.168.1.1", 80)) == 2 && asked == 0);
     Check("vpn gate: tailnet name refused", Ask(Name("pc.tailb2e1d2.ts.net", 443)) == 2 && asked == 0);
-    Check("vpn gate: VPN off = refused, never sent the home way", Ask(V4("1.1.1.1", 443), "of-hub") == 3 && asked == 1
-        && gate.LastRefusal.Contains("of-hub") && gate.LastRefusal.Contains("VPN is off"));
+    Check("vpn gate: VPN off = refused, never sent the home way", Ask(V4("1.1.1.1", 443), "my-hub") == 3 && asked == 1
+        && gate.LastRefusal.Contains("my-hub") && gate.LastRefusal.Contains("VPN is off"));
     Check("vpn gate: refusals counted", gate.Refused == 3);
 }
 
@@ -1576,11 +1576,11 @@ Ok.
     {
         var vc = Make();
         vc.Refresh();
-        var needs = Enumerable.Range(0, 6).Select(i => vc.NeedAsync(i == 0 ? "of-hub" : "Jackett", TimeSpan.FromSeconds(10))).ToArray();
+        var needs = Enumerable.Range(0, 6).Select(i => vc.NeedAsync(i == 0 ? "my-hub" : "Jackett", TimeSpan.FromSeconds(10))).ToArray();
         Task.WaitAll(needs);
         Check("vpn rules: something needs it -> switched on, ONE connect for six at once", needs.All(n => n.Result.Route != null) && fake.Connects == 1
             && fake.LastLocation == "New York" && vc.Saved.AutoConnected);
-        Check("vpn rules: who asked is listed", vc.Askers().Select(x => x.Who).OrderBy(x => x).SequenceEqual(new[] { "Jackett", "of-hub" }));
+        Check("vpn rules: who asked is listed", vc.Askers().Select(x => x.Who).OrderBy(x => x).SequenceEqual(new[] { "Jackett", "my-hub" }));
         vc.CheckAsync().Wait();
         Check("vpn rules: the route proven to leave elsewhere; home remembered (never shown)", vc.Proof is { Ok: true } && vc.Saved.HomeIp == "198.51.100.7"
             && vc.Proof.Detail.Contains("US (EWR)") && !vc.Proof.Detail.Contains("198.51"));
@@ -1635,14 +1635,14 @@ Ok.
         offset += TimeSpan.FromMinutes(10);
         var vd = Make(); vd.Refresh();
         int connectsBefore = fake.Connects;
-        Check("vpn done: a grab switches it on", vd.NeedAsync("of-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected);
-        vd.Done("of-hub");
+        Check("vpn done: a grab switches it on", vd.NeedAsync("my-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected);
+        vd.Done("my-hub");
         Check("vpn done: the note says it's finishing", vd.AutoNote().StartsWith("Finished"));
         offset += VpnController.DoneGrace + TimeSpan.FromSeconds(2); vd.Tick();
         Check("vpn done: off about 20 s after the last job said it was done (not after the 5 min linger)", !fake.Connected);
         Check("vpn done: the next job can switch it straight back on (no one-minute wait after a good connect)",
-            vd.NeedAsync("of-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected && fake.Connects == connectsBefore + 2);
-        vd.Wanted("Jackett"); vd.Done("of-hub");
+            vd.NeedAsync("my-hub", TimeSpan.FromSeconds(10)).Result.Route != null && fake.Connected && fake.Connects == connectsBefore + 2);
+        vd.Wanted("Jackett"); vd.Done("my-hub");
         offset += VpnController.DoneGrace + TimeSpan.FromSeconds(2); vd.Tick();
         Check("vpn done: kept on while something else (Jackett) still needs it", fake.Connected);
         offset += TimeSpan.FromMinutes(6); vd.Tick();
