@@ -326,7 +326,11 @@ public sealed class AppHost : IDisposable
         if (a.Word(0) == "vpn") return await HandleVpn(a, req);
         if (a.Word(0) == "setup") return await HandleSetup(a);
         if (a.Word(0) is "module" or "modules") return await HandleModule(a, req);
-        return a.Word(0) is "service" or "services" ? await HandleService(a, req) : Handle(req);
+        if (a.Word(0) is "service" or "services") return await HandleService(a, req);
+        // A module that waits before replying (kit 1.4): awaited here, so the window keeps going meanwhile.
+        if (ModuleService.CommandIsAsync(req.Args) && await Modules.CommandAsync(req.Args, AgentLabel(req)) is ModuleReply mr)
+            return new IpcResponse { Code = mr.Ok ? 0 : 1, Text = mr.Text };
+        return Handle(req);
     }
 
     /// <summary>

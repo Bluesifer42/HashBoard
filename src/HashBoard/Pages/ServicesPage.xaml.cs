@@ -300,47 +300,16 @@ public partial class ServicesPage : UserControl, IPage
         Refresh();
     }
 
-    void Open_Click(object sender, RoutedEventArgs e)
+    void Open_Click(object sender, RoutedEventArgs e) => OpenSelected(chrome: false);
+    void OpenChrome_Click(object sender, RoutedEventArgs e) => OpenSelected(chrome: true);
+
+    /// <summary>The same opening as the Open buttons on a tool's own page (KitUi.OpenButtons).</summary>
+    void OpenSelected(bool chrome)
     {
         if (Selected is not { } rt) return;
         string url = string.IsNullOrWhiteSpace(rt.Def.OpenUrl) ? rt.Def.HealthUrl : rt.Def.OpenUrl;
-        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception ex) { ShowError("Could not open the browser: " + ex.Message); }
-    }
-
-    void OpenChrome_Click(object sender, RoutedEventArgs e)
-    {
-        if (Selected is not { } rt) return;
-        string url = string.IsNullOrWhiteSpace(rt.Def.OpenUrl) ? rt.Def.HealthUrl : rt.Def.OpenUrl;
-        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
-        ShowError(null);
-        var chrome = FindChrome();
-        if (chrome == null) { ShowError("Chrome was not found on this PC, so nothing was opened."); return; }
-        try { Process.Start(new ProcessStartInfo(chrome) { UseShellExecute = false, ArgumentList = { uri.AbsoluteUri } }); }
-        catch (Exception ex) { ShowError("Could not open Chrome: " + ex.Message); }
-    }
-
-    /// <summary>Where chrome.exe is installed: the registered App Path first, then the usual install folders.</summary>
-    static string? FindChrome()
-    {
-        foreach (var hive in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
-        {
-            try
-            {
-                using var key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe");
-                if (key?.GetValue(null) is string registered && File.Exists(registered)) return registered;
-            }
-            catch (Exception) { /* not registered here - try the next place */ }
-        }
-        foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData })
-        {
-            var folder = Environment.GetFolderPath(root);
-            if (string.IsNullOrEmpty(folder)) continue;
-            var path = Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe");
-            if (File.Exists(path)) return path;
-        }
-        return null;
+        if (KitUi.WebAddress(url) == null) return;
+        ShowError(KitUi.OpenWeb(url, chrome));
     }
 
     void Delete_Click(object sender, RoutedEventArgs e)

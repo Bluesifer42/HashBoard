@@ -11,7 +11,7 @@ namespace HashBoard.Kit;
 public static class KitVersion
 {
     public const int Major = 1;
-    public const int Minor = 2;      // 1.1: Board.Host.Vpn; 1.2: Vpn.Done
+    public const int Minor = 4;      // 1.1: Board.Host.Vpn; 1.2: Vpn.Done; 1.3: KitUi.OpenButtons / OpenWeb / ChromePath; 1.4: Board.Host.Jiggler, IModuleCommandAsync
     public static string Text => $"{Major}.{Minor}";
 
     /// <summary>Whether a module that needs kit <paramref name="needed"/> ("1.0") runs on this kit.</summary>
@@ -104,6 +104,27 @@ public interface IKitHost
 
     /// <summary>The VPN (kit 1.1): send only what needs it through its route; everything else stays off it.</summary>
     IKitVpn Vpn { get; }
+
+    /// <summary>The jiggler (kit 1.4): whether it runs, whether night mode covers the screens, and switching night mode while it runs.</summary>
+    IKitJiggler Jiggler { get; }
+}
+
+/// <summary>
+/// The jiggler as a module may see it (kit 1.4). Night mode covers the screens with HashBoard's black overlay; a module
+/// whose work needs a screen in view (a screen recording, a browser job) can switch it off for that work and back on
+/// after, as agents do with hb jiggle mode. Starting and stopping the jiggler stay the owner's and the agents'.
+/// </summary>
+public interface IKitJiggler
+{
+    bool Running { get; }
+    /// <summary>True while night mode is on (the jiggler running with the overlay).</summary>
+    bool Night { get; }
+    /// <summary>Screens night mode leaves uncovered (Windows device names, e.g. \\.\DISPLAY5), chosen on the Jiggler page.</summary>
+    IReadOnlyList<string> NightSkipScreens { get; }
+    /// <summary>Night mode on or off while the jiggler runs. Null, or why not (it isn't running).</summary>
+    string? SetNight(bool on);
+    /// <summary>What it is doing, in words (hb jiggle status).</summary>
+    string Status();
 }
 
 /// <summary>

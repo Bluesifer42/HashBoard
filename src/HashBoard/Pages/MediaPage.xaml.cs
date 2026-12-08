@@ -33,6 +33,8 @@ public partial class MediaPage : UserControl, IPage
     public MediaPage()
     {
         InitializeComponent();
+        // the same Open buttons as the Services page has for it
+        OpenHost.Content = HashBoard.Kit.KitUi.OpenButtons(() => MediaSetupService.JellyfinService(App.Host)?.Def.Name, () => App.Host.Watching.HomeUrl);
         MediaGuide.Reported += r => { _report = r; ShowSetup(); };
         App.Host.Watching.Changed += () => { if (IsVisible) { ShowKey(); ShowPlaying(); } };
     }
@@ -79,7 +81,6 @@ public partial class MediaPage : UserControl, IPage
         SetupBtn.Style = Ui.Style(needsSetup ? "BtnPrimary" : "BtnBase");     // never null: that drops the theme and shows a plain Windows button
     }
 
-    void Open_Click(object sender, RoutedEventArgs e) => Ui.Open(App.Host.Watching.HomeUrl);
     void Setup_Click(object sender, RoutedEventArgs e) => SetupWindow.Open(App.Host.Setup.Find("media"), Window.GetWindow(this));
 
     // ------------------------------------------------------------------ the key

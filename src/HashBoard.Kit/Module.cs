@@ -34,6 +34,16 @@ public interface IHashBoardModule
 
 public sealed record ModuleReply(bool Ok, string Text);
 
+/// <summary>
+/// Optional (kit 1.4): hb commands that have to wait for something (a file to finish, a program to answer) before they
+/// can reply. HashBoard awaits it on its UI thread without blocking the window, so the command may take seconds.
+/// When a module has this, HashBoard calls it instead of <see cref="IHashBoardModule.Command"/> for every hb command.
+/// </summary>
+public interface IModuleCommandAsync
+{
+    Task<ModuleReply> CommandAsync(IReadOnlyList<string> args, string caller);
+}
+
 /// <summary>Optional, for a module's page: Refresh is called when it is shown, once a second while it is, and when HashBoard's data changes.</summary>
 public interface IModulePage
 {

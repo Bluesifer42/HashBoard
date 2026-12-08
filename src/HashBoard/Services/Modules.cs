@@ -349,6 +349,24 @@ public sealed class ModuleService
         }
     }
 
+    /// <summary>Whether a loaded module with that id answers hb commands asynchronously (kit 1.4).</summary>
+    public static bool CommandIsAsync(IReadOnlyList<string> args) =>
+        args.Count > 0 && ModuleLoader.Find(args[0].ToLowerInvariant()) is IModuleCommandAsync;
+
+    /// <summary>The same as <see cref="Command"/>, for a module that waits before it replies (awaited on the UI thread, never blocking it).</summary>
+    public async Task<ModuleReply?> CommandAsync(IReadOnlyList<string> args, string caller)
+    {
+        if (args.Count == 0 || ModuleLoader.Find(args[0].ToLowerInvariant()) is not { } mod) return null;
+        if (!IsAdded(mod.Info.Id)) return new(false, $"The {mod.Info.Name} module isn't added (the Modules page).");
+        if (mod is not IModuleCommandAsync ma) return Command(args, caller);
+        try { return await ma.CommandAsync(args, caller); }
+        catch (Exception ex)
+        {
+            Log.Write($"modules: {mod.Info.Id} command failed: {ex}");
+            return new(false, $"The {mod.Info.Name} module hit an error: {ex.Message}");
+        }
+    }
+
     /// <summary>The loaded modules' hb commands, for hb help.</summary>
     public static string HelpText()
     {

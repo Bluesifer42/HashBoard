@@ -89,6 +89,20 @@ public sealed class KitHost : IKitHost
     public IKitVpn Vpn => _vpn ??= new KitVpn(_host);
     KitVpn? _vpn;
 
+    public IKitJiggler Jiggler => _jiggler ??= new KitJiggler(_host);
+    KitJiggler? _jiggler;
+
+    sealed class KitJiggler : IKitJiggler
+    {
+        readonly AppHost _host;
+        public KitJiggler(AppHost host) => _host = host;
+        public bool Running => _host.Jiggle.Snapshot().Running;
+        public bool Night => _host.Jiggle.Snapshot() is { Running: true, NightMode: true };
+        public IReadOnlyList<string> NightSkipScreens => _host.Settings.Jiggler.NightSkipScreens.ToList();
+        public string? SetNight(bool on) => _host.Jiggle.SetNightMode(on) ? null : "The jiggler isn't running.";
+        public string Status() => _host.Jiggle.Coordinator.Status(DateTime.Now);
+    }
+
     sealed class KitVpn : IKitVpn
     {
         readonly AppHost _host;

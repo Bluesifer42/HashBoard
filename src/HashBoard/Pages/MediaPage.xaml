@@ -5,7 +5,7 @@
         <StackPanel Margin="30,24,30,30">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="OpenBtn" Style="{StaticResource BtnGhost}" Content="Open Jellyfin" Click="Open_Click"/>
+                    <ContentControl x:Name="OpenHost" Focusable="False"/>
                     <Button x:Name="SetupBtn" Content="Media setup" Margin="8,0,0,0" Click="Setup_Click"
                             ToolTip="Jellyfin, the firewall and Tailscale: check them and set them up for your TVs, phones and tablets"/>
                 </StackPanel>

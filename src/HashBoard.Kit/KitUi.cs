@@ -74,6 +74,93 @@ public static class KitUi
         catch (Exception ex) { return ex.Message; }
     }
 
+    /// <summary>Where chrome.exe is installed: the registered App Path first, then the usual install folders. Null if it isn't.</summary>
+    public static string? ChromePath()
+    {
+        foreach (var hive in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+        {
+            try
+            {
+                using var key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe");
+                if (key?.GetValue(null) is string registered && System.IO.File.Exists(registered)) return registered;
+            }
+            catch (Exception) { /* not registered here - try the next place */ }
+        }
+        foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData })
+        {
+            var folder = Environment.GetFolderPath(root);
+            if (string.IsNullOrEmpty(folder)) continue;
+            var path = System.IO.Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe");
+            if (System.IO.File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    /// <summary>A web address that is safe to hand to a browser (http or https only), or null.</summary>
+    public static string? WebAddress(string? url) =>
+        Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
+
+    /// <summary>Opens a web address in the default browser (chrome = false) or in Chrome. Null, or what went wrong.</summary>
+    public static string? OpenWeb(string? url, bool chrome)
+    {
+        if (WebAddress(url) is not string address) return "There's no web address to open.";
+        if (!chrome) return Open(address) is string e ? "Could not open the browser: " + e : null;
+        if (ChromePath() is not string exe) return "Chrome was not found on this PC, so nothing was opened.";
+        try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { address } }); return null; }
+        catch (Exception ex) { return "Could not open Chrome: " + ex.Message; }
+    }
+
+    /// <summary>
+    /// The "Open in browser" and "Open in Chrome" buttons, as on the Services page, for a tool's own page. They open
+    /// <paramref name="address"/> (when it gives one), else the service's Open address, else its health address; and
+    /// they are only usable while the service runs (the tooltip says why not). They keep themselves up to date while
+    /// shown. Kit 1.3.
+    /// </summary>
+    public static StackPanel OpenButtons(string service, Func<string?>? address = null) => OpenButtons(() => service, address);
+
+    /// <summary>The same, for a service whose name is only known later (looked up each time).</summary>
+    public static StackPanel OpenButtons(Func<string?> serviceName, Func<string?>? address = null)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        string service = serviceName() ?? "";
+        string? Url()
+        {
+            var s = Board.Host.Services.Find(service);
+            var own = address?.Invoke();
+            return WebAddress(own) ?? WebAddress(s?.OpenUrl) ?? WebAddress(s?.HealthUrl);
+        }
+        void Go(bool chrome)
+        {
+            if (OpenWeb(Url(), chrome) is string why) MessageBox.Show(why, "HashBoard", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        var browser = Button("Open in browser", (_, _) => Go(false));
+        var chromeBtn = Button("Open in Chrome", (_, _) => Go(true));
+        chromeBtn.Margin = new Thickness(6, 0, 0, 0);
+        row.Children.Add(browser);
+        row.Children.Add(chromeBtn);
+        void Update()
+        {
+            service = serviceName() ?? "";
+            ServiceView? s;
+            try { s = service.Length > 0 ? Board.Host.Services.Find(service) : null; } catch (Exception) { s = null; }
+            bool up = s?.Up == true;
+            string? url = up ? Url() : null;
+            string tip = s == null ? (service.Length > 0 ? $"There's no \"{service}\" service: add it on the Services page." : "Its service isn't set up yet.")
+                : !up ? $"{service} isn't running: start it on the Services page."
+                : url == null ? $"{service} has no web address set (its Open address, on the Services page)." : url;
+            foreach (var b in new[] { browser, chromeBtn })
+            {
+                b.IsEnabled = up && url != null;
+                b.ToolTip = tip;
+                ToolTipService.SetShowOnDisabled(b, true);
+            }
+        }
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) => Update();
+        row.IsVisibleChanged += (_, _) => { if (row.IsVisible) { Update(); timer.Start(); } else timer.Stop(); };
+        return row;
+    }
+
     /// <summary>Puts text on the clipboard. Returns false if the clipboard was busy.</summary>
     public static bool Copy(string text)
     {
