@@ -251,6 +251,14 @@ public sealed class SpendLedger
         public long OutputTokens { get; set; }
         public decimal Usd { get; set; }
         public int Calls { get; set; }
+        /// <summary>Who spent it this month: the agent, or a module's id (what each used, never what was asked).</summary>
+        public Dictionary<string, WhoSpent> ByWho { get; set; } = new();
+    }
+
+    public sealed class WhoSpent
+    {
+        public decimal Usd { get; set; }
+        public int Calls { get; set; }
     }
 
     public List<Month> Months { get; set; } = new();
@@ -269,14 +277,19 @@ public sealed class SpendLedger
     public bool Allows(DateTime now, decimal capUsd, decimal worstCaseUsd) =>
         capUsd > 0 && This(now).Usd + worstCaseUsd <= capUsd;
 
-    public void Record(DateTime now, ClaudeReply reply, string modelAsked)
+    public void Record(DateTime now, ClaudeReply reply, string modelAsked, string who = "agent")
     {
         var m = This(now);
         string model = ClaudeModels.Find(reply.Model) != null ? reply.Model : modelAsked;
+        var cost = ClaudeModels.Cost(model, reply.InputTokens, reply.OutputTokens);
         m.InputTokens += reply.InputTokens;
         m.OutputTokens += reply.OutputTokens;
-        m.Usd += ClaudeModels.Cost(model, reply.InputTokens, reply.OutputTokens);
+        m.Usd += cost;
         m.Calls++;
+        who = string.IsNullOrWhiteSpace(who) ? "agent" : who;
+        if (!m.ByWho.TryGetValue(who, out var w)) m.ByWho[who] = w = new WhoSpent();
+        w.Usd += cost;
+        w.Calls++;
         while (Months.Count > 24) Months.RemoveAt(0);
     }
 

@@ -69,6 +69,26 @@ input.wide { width:100%; }
 .task .top { display:flex; align-items:center; gap:10px; }
 .task .pct { font-variant-numeric:tabular-nums; color:var(--accent); font-weight:600; }
 .task.failed .pct { color:var(--danger); }
+#screenView { position:fixed; inset:0; background:#000; z-index:10; display:flex; flex-direction:column; }
+#screenView.hidden { display:none; }
+#screenBar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:calc(8px + env(safe-area-inset-top)) 8px 8px; background:var(--surface); border-bottom:1px solid var(--border); }
+#screenBar button, #screenBar select { min-height:36px; padding:6px 10px; font-size:13px; }
+#screenBar select { font:inherit; font-size:13px; color:var(--text); background:var(--surface2); border:1px solid var(--border); border-radius:9px; }
+#screenInfo { font-size:12px; color:var(--muted); padding:4px 8px; background:var(--surface); }
+#screenWrap { flex:1; overflow:auto; -webkit-overflow-scrolling:touch; position:relative; }
+#screenBox { position:relative; width:100%; }
+#screenImg { display:block; width:100%; height:auto; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+#screenMark { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border:3px solid #F2616B; border-radius:50%;
+              box-shadow:0 0 0 2px #000; pointer-events:none; display:none; }
+#screenMark::after { content:""; position:absolute; left:50%; top:50%; width:4px; height:4px; margin:-2px 0 0 -2px; background:#F2616B; border-radius:2px; }
+#screenConfirm { display:none; gap:8px; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--border); align-items:center; }
+#screenConfirm.on { display:flex; }
+#screenType { display:none; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--border); }
+#screenType.on { display:block; }
+#screenCard.wait { border-color:var(--warn); }
+.ask { padding:10px 0; border-top:1px solid var(--border); } .ask:first-child { border-top:none; padding-top:0; }
+.ask .t { font-weight:600; margin-bottom:6px; }
+#screenFor { font-size:13px; padding:6px 8px; background:rgba(242,184,75,.15); color:var(--warn); display:none; }
 </style>
 </head>
 <body>
@@ -88,6 +108,12 @@ input.wide { width:100%; }
 </section>
 
 <main id="dash" class="hidden">
+  <section class="card hidden" id="screenCard">
+    <h2 id="screenTitle">SCREEN</h2>
+    <div id="clickList"></div>
+    <div class="muted" id="screenHint">See the PC's screen and tap a button on it, e.g. a "Sign in" Chrome has already filled in.</div>
+    <div class="actions"><button id="screenOpen">Show the screen</button></div>
+  </section>
   <section class="card hidden" id="tasksCard">
     <h2>RUNNING NOW</h2>
     <div id="tasks"></div>
@@ -142,6 +168,38 @@ input.wide { width:100%; }
 
 <div id="toast"></div>
 
+<div id="screenView" class="hidden">
+  <div id="screenBar">
+    <button id="screenClose">Close</button>
+    <button id="screenRefresh">Refresh</button>
+    <select id="screenPick"></select>
+    <button id="screenZoom">Zoom 2x</button>
+    <button id="screenNight" class="primary hidden">Night mode off</button>
+    <button id="screenTypeBtn">Type</button>
+  </div>
+  <div id="screenFor"></div>
+  <div id="screenInfo"></div>
+  <div id="screenWrap"><div id="screenBox"><img id="screenImg" alt=""><div id="screenMark"></div></div></div>
+  <div id="screenType">
+    <div class="muted">First tap the box on the picture and press Click, so the cursor is in it. What you type goes straight to the PC and isn't kept anywhere.</div>
+    <form id="typeForm" autocomplete="on" onsubmit="return false">
+      <input id="typeText" class="wide" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Type or fill from your password manager">
+      <div class="actions">
+        <label class="muted"><input id="typeEnter" type="checkbox" style="width:auto;min-height:0"> Press Enter after</label>
+        <span class="grow"></span>
+        <button type="button" id="typeShow">Show</button>
+        <button type="button" id="typeCancel">Cancel</button>
+        <button type="button" class="primary" id="typeSend">Type it</button>
+      </div>
+    </form>
+  </div>
+  <div id="screenConfirm">
+    <div class="grow muted">Click at the red circle?</div>
+    <button id="screenNo">Cancel</button>
+    <button class="primary" id="screenYes">Click</button>
+  </div>
+</div>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -178,6 +236,25 @@ async function refresh() {
 function render() {
   const s = state; show("dash");
   $("pc").textContent = s.pc;
+  $("screenCard").classList.toggle("hidden", !s.screenControl);
+  const asks = s.asks || [];
+  $("screenCard").classList.toggle("wait", asks.length > 0);
+  $("screenTitle").textContent = asks.length ? "NEEDS YOUR CLICK" : "SCREEN";
+  $("screenHint").classList.toggle("hidden", asks.length > 0);
+  $("screenOpen").classList.toggle("hidden", asks.length > 0);
+  const cl = $("clickList"); cl.replaceChildren();
+  for (const t of asks) {
+    const r = el("div", "ask"); r.append(el("div", "t", t.text), el("div", "muted", [t.window ? "window: " + t.window : "", t.project, "asked by an " + t.by, t.age].filter(Boolean).join(" · ")));
+    const a = el("div", "actions");
+    a.append(button("Show it", () => screenShow(t), false, true), button("Not needed", () => askDismiss(t)));
+    r.append(a); cl.append(r);
+  }
+  // An agent put a window here for you: open it straight away (once each), so the screen is in front of you.
+  const fresh = asks.find(t => !seenAsks.has(t.id));
+  for (const t of asks) seenAsks.add(t.id);
+  if (fresh && !scr.open && !document.hidden) screenShow(fresh);
+  document.title = asks.length ? "(" + asks.length + ") HashBoard" : "HashBoard";
+  try { if (navigator.setAppBadge) { asks.length ? navigator.setAppBadge(asks.length) : navigator.clearAppBadge(); } } catch (e) {}
   $("updated").textContent = "Updated " + s.at + " · HashBoard " + s.version;
   const v = s.vpn;
   $("vpnCard").classList.toggle("hidden", !v || v.provider === "none");
@@ -329,6 +406,100 @@ $("jigUntilBtn").addEventListener("click", () => {
 $("jigStop").addEventListener("click", () => { if (confirm("Stop keeping the PC awake? It will sleep on its normal timer.")) jiggle({ action: "stop" }); });
 $("jigNight").addEventListener("click", () => jiggle({ action: "mode", mode: state && state.jiggler.night ? "normal" : "night" }));
 
+// ---- see the screen and tap: a picture of the PC's screen; tap a spot, check the red circle, press Click
+const scr = { open: false, screen: 0, zoom: 1, tap: null, timer: null, busy: false, todo: null };
+const seenAsks = new Set();
+async function askDismiss(t) {
+  try { const r = await api("/api/ask-dismiss", { ask: t.id }); toast(r.message); } catch (e) { toast(e.message, true); }
+  refresh();
+}
+async function screenLoad() {
+  if (!scr.open || scr.busy) return;
+  scr.busy = true;
+  try {
+    const r = await api("/api/screen", { screen: scr.screen, ask: scr.todo ? scr.todo.id : "" });
+    scr.screen = r.screen;
+    $("screenImg").src = r.img;
+    const pick = $("screenPick"); pick.textContent = "";
+    for (const x of r.screens) { const o = el("option", null, x.name); o.value = x.index; if (x.index === r.screen) o.selected = true; pick.append(o); }
+    pick.classList.toggle("hidden", r.screens.length < 2 || r.window);
+    $("screenNight").classList.toggle("hidden", !r.night);
+    $("screenInfo").textContent = (r.blocked ? r.blocked + " (administrator) is in front; Windows won't let HashBoard click on it. " : "")
+      + (r.night ? "Night mode is covering the screen: press Night mode off first. " : "")
+      + (r.note ? r.note + " " : "") + "Picture from " + r.at + ". Tap where to click.";
+  } catch (e) { $("screenInfo").textContent = e.message; }
+  finally { scr.busy = false; }
+}
+function screenMark() {
+  const m = $("screenMark");
+  if (!scr.tap) { m.style.display = "none"; $("screenConfirm").classList.remove("on"); return; }
+  m.style.left = (scr.tap.x * 100) + "%"; m.style.top = (scr.tap.y * 100) + "%"; m.style.display = "block";
+  $("screenConfirm").classList.add("on");
+}
+function screenTimer() {
+  clearInterval(scr.timer);
+  scr.timer = setInterval(() => { if (scr.open && !scr.tap && !document.hidden) screenLoad(); }, 3000);
+}
+function screenShow(todo) {
+  scr.todo = todo || null;
+  $("screenFor").textContent = todo ? "For: " + todo.text : "";
+  $("screenFor").style.display = todo ? "block" : "none";
+  scr.open = true; scr.tap = null; screenMark();
+  $("screenView").classList.remove("hidden"); document.body.style.overflow = "hidden";
+  $("screenInfo").textContent = "Getting the picture...";
+  screenLoad(); screenTimer();
+}
+$("screenOpen").addEventListener("click", () => screenShow(null));
+function typeClear() { $("typeText").value = ""; $("typeText").type = "password"; $("typeShow").textContent = "Show"; }
+$("screenTypeBtn").addEventListener("click", () => { $("screenType").classList.toggle("on"); if ($("screenType").classList.contains("on")) $("typeText").focus(); else typeClear(); });
+$("typeShow").addEventListener("click", () => { const t = $("typeText"); t.type = t.type === "password" ? "text" : "password"; $("typeShow").textContent = t.type === "password" ? "Show" : "Hide"; });
+$("typeCancel").addEventListener("click", () => { typeClear(); $("screenType").classList.remove("on"); });
+$("typeSend").addEventListener("click", async () => {
+  const text = $("typeText").value, enter = $("typeEnter").checked;
+  if (!text && !enter) { toast("Type something first.", true); return; }
+  $("typeSend").disabled = true;
+  try { const r = await api("/api/type", { text, enter, ask: scr.todo ? scr.todo.id : "" }); toast(r.message); typeClear(); $("screenType").classList.remove("on"); }
+  catch (e) { toast(e.message, true); }
+  finally { $("typeSend").disabled = false; setTimeout(screenLoad, 900); }
+});
+$("screenNight").addEventListener("click", async () => {
+  try { const r = await api("/api/jiggle", { action: "mode", mode: "normal" }); toast(r.message); } catch (e) { toast(e.message, true); }
+  setTimeout(screenLoad, 1200);
+});
+function screenHide() {
+  typeClear(); $("screenType").classList.remove("on");
+  scr.open = false; scr.tap = null; scr.todo = null; clearInterval(scr.timer);
+  $("screenView").classList.add("hidden"); document.body.style.overflow = ""; $("screenImg").removeAttribute("src");
+}
+$("screenClose").addEventListener("click", () => { screenHide(); refresh(); });
+$("screenRefresh").addEventListener("click", () => { scr.tap = null; screenMark(); screenLoad(); });
+$("screenPick").addEventListener("change", e => { scr.screen = +e.target.value; scr.tap = null; screenMark(); screenLoad(); });
+$("screenZoom").addEventListener("click", () => {
+  scr.zoom = scr.zoom === 1 ? 2 : scr.zoom === 2 ? 3 : 1;
+  $("screenBox").style.width = (scr.zoom * 100) + "%";
+  $("screenZoom").textContent = scr.zoom === 3 ? "Fit" : "Zoom " + (scr.zoom + 1) + "x";
+});
+$("screenImg").addEventListener("click", e => {
+  const img = $("screenImg"); if (!img.clientWidth) return;
+  scr.tap = { x: e.offsetX / img.clientWidth, y: e.offsetY / img.clientHeight };
+  screenMark();
+});
+$("screenNo").addEventListener("click", () => { scr.tap = null; screenMark(); });
+$("screenYes").addEventListener("click", async () => {
+  if (!scr.tap) return;
+  const t = scr.tap; $("screenYes").disabled = true;
+  let done = false;
+  try {
+    const r = await api("/api/click", { screen: scr.screen, x: t.x, y: t.y, ask: scr.todo ? scr.todo.id : "" });
+    toast(r.message); done = !!r.done;
+  }
+  catch (e) { toast(e.message, true); }
+  finally { $("screenYes").disabled = false; scr.tap = null; screenMark(); }
+  // An agent's request is done once you click; keep watching the same window to see it worked.
+  if (done) { $("screenFor").textContent = "Done: " + scr.todo.text + " (Close when you've seen it worked)"; refresh(); }
+  setTimeout(screenLoad, 900);
+});
+
 $("pairBtn").addEventListener("click", async () => {
   const code = location.hash.replace("#", "").trim();
   try {
@@ -390,7 +561,7 @@ a { color:var(--accent); }
 <body>
 <header><span class="hash">#</span><b>HashBoard</b><span class="muted">agent key</span></header>
 <section class="card" id="form">
-  <h2>BUILT-IN AGENT KEY</h2>
+  <h2>ANTHROPIC KEY</h2>
   <p class="muted">Paste the API key you made in the Anthropic console. It goes straight to HashBoard on your PC and is kept there encrypted. It isn't kept on this phone, and it is never shown again or sent to anyone else.</p>
   <label for="key">API key</label>
   <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">

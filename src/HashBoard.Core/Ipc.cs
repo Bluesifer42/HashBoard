@@ -13,6 +13,8 @@ public sealed class IpcRequest
     public string? SessionId { get; set; }
     public string? Cwd { get; set; }
     public int CallerPid { get; set; }
+    /// <summary>What the caller piped in (hb ... --stdin): text too long or too private for the command line.</summary>
+    public string? Input { get; set; }
 }
 
 public sealed class IpcResponse

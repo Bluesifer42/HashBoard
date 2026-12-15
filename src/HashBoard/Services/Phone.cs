@@ -204,6 +204,15 @@ public sealed class PhoneServer : IDisposable
             case ("POST", "/api/jiggle"): return JiggleAction(ReadJson(body), who, now);
             case ("POST", "/api/agent-key"): return await AgentKey(ReadJson(body), who, now);
             case ("POST", "/api/agent"): return AgentAction(ReadJson(body), who);
+            case ("POST", "/api/screen"): return await ScreenShot(ReadJson(body), who, now);
+            case ("POST", "/api/click"): return await ScreenClick(ReadJson(body), who);
+            case ("POST", "/api/ask-dismiss"): return AskAction(ReadJson(body));
+            case ("POST", "/api/type"):
+            {
+                // The owner's own text (often a password): typed into the PC, then dropped. Never logged, kept or sent back.
+                try { return await ScreenType(ReadJson(body), who); }
+                finally { Array.Clear(body); }
+            }
             default: return Reply.Fail(404, "Unknown request.");
         }
     }
@@ -230,10 +239,135 @@ public sealed class PhoneServer : IDisposable
         catch (Exception ex) { return Reply.Fail(500, "HashBoard couldn't save it: " + ex.Message); }
         string hint = key[^4..];
         _host.Notifier.Add("agent", $"The built-in agent's key was saved from {who.Name}",
-            $"A key ending in ...{hint}{(expires is DateTime x ? $", expiring {x:d MMM yyyy}" : "")}. If this wasn't you: Settings > Built-in agent > Forget key.", toast: true);
+            $"A key ending in ...{hint}{(expires is DateTime x ? $", expiring {x:d MMM yyyy}" : "")}. If this wasn't you: Settings > Claude > Forget key.", toast: true);
         Log.Write($"agent: a key was saved from the paired phone {who.Name}");
         string check = await _host.Agent.CheckKey();
         return Reply.Of(new { ok = true, hint, check });
+    }
+
+    // ------------------------------------------------------------ see the screen and tap (Settings > Phone)
+    readonly Dictionary<string, DateTime> _lastLook = new();
+
+    static int Num(JsonElement j, string name, int fallback) =>
+        j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : fallback;
+
+    static double? Frac(JsonElement j, string name) =>
+        j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && d >= 0 && d <= 1 ? d : null;
+
+    const string SecureScreen = "Windows isn't letting HashBoard see the screen. The PC is probably locked, or showing a Windows sign-in, "
+        + "Windows Hello or administrator prompt. No ordinary program can see or click those.";
+
+    string? ScreenRefusal()
+    {
+        if (!_host.Settings.Phone.ScreenControl) return "Seeing and clicking the screen is switched off in HashBoard's Settings > Phone.";
+        return null;
+    }
+
+    /// <summary>What to show and click: an agent's ask with a window brings that window forward and uses its area;
+    /// otherwise the chosen screen.</summary>
+    (Native.ScreenControl.ScreenInfo Area, List<Native.ScreenControl.ScreenInfo> Screens, int Index, ScreenAsk? Ask, string Note) Pick(JsonElement j)
+    {
+        var screens = Native.ScreenControl.Screens();
+        var ask = Str(j, "ask") is string aid ? _host.ScreenAsks.Find(aid) : null;
+        if (ask != null && ask.Window.Length > 0)
+        {
+            if (Native.ScreenControl.FindWindow(ask.Window) is { } w)
+            {
+                Native.ScreenControl.BringToFront(w.Handle);
+                if (Native.ScreenControl.WindowArea(w.Handle) is { } area) return (area, screens, -1, ask, "");
+            }
+            else return (screens[0], screens, 0, ask, $"The window \"{ask.Window}\" isn't open, so this is the main screen.");
+        }
+        int n = Num(j, "screen", 0);
+        if (n < 0 || n >= screens.Count) n = 0;
+        return (screens[n], screens, n, ask, "");
+    }
+
+    async Task<Reply> ScreenShot(JsonElement j, PairedPhone who, DateTime now)
+    {
+        if (ScreenRefusal() is string no) return Reply.Fail(403, no);
+        var (s, screens, n, _, note) = Pick(j);
+        // Tell the PC when a phone starts looking (once per 10 minutes per phone), so a look is never silent.
+        if (!_lastLook.TryGetValue(who.Id, out var last) || now - last > TimeSpan.FromMinutes(10))
+        {
+            _host.Notifier.Add("phone", $"Your phone ({who.Name}) is looking at the screen", "From the phone dashboard. Switch it off in Settings > Phone if this wasn't you.", toast: false);
+            Log.Write($"phone: {who.Name} opened the screen view");
+        }
+        _lastLook[who.Id] = now;
+        var snap = _host.Jiggle.Snapshot();
+        bool night = snap.Running && snap.NightMode;
+        try
+        {
+            var jpg = await Task.Run(() => Native.ScreenControl.Capture(s));
+            return Reply.Of(new
+            {
+                img = "data:image/jpeg;base64," + Convert.ToBase64String(jpg),
+                screen = n,
+                window = n < 0,
+                w = s.W, h = s.H,
+                screens = screens.Select(x => new { index = x.Index, name = x.Name }),
+                night,
+                note,
+                blocked = snap.Running ? snap.BlockedBy ?? "" : "",
+                at = DateTime.Now.ToString("HH:mm:ss"),
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Write("phone: screen picture failed: " + ex.GetType().Name);
+            return Reply.Fail(409, SecureScreen);
+        }
+    }
+
+    async Task<Reply> ScreenClick(JsonElement j, PairedPhone who)
+    {
+        if (ScreenRefusal() is string no) return Reply.Fail(403, no);
+        var snap = _host.Jiggle.Snapshot();
+        if (snap.Running && snap.NightMode) return Reply.Fail(409, "Night mode is covering the screen. Turn night mode off first.");
+        if (Frac(j, "x") is not double fx || Frac(j, "y") is not double fy) return Reply.Fail(400, "Tap on the picture to choose where to click.");
+        int want = Num(j, "screen", 0);
+        var (s, screens, n, ask, _) = Pick(j);
+        if (n >= 0 && n != want) return Reply.Fail(400, "That screen isn't there any more. Refresh the picture.");
+        var (x, y) = Native.ScreenControl.Point(s, fx, fy);
+        await Task.Run(() => Native.ScreenControl.Click(x, y));
+        Log.Write($"phone: {who.Name} clicked at {x},{y}{(ask != null ? " for ask " + ask.Id[..8] : "")}");
+        string done = "";
+        if (ask != null && ask.Open)
+        {
+            _host.ScreenAsks.MarkClicked(ask, "phone " + who.Name);
+            done = " Done: " + ask.Text;
+        }
+        string blocked = snap.Running && !string.IsNullOrEmpty(snap.BlockedBy)
+            ? $" If nothing happened: {snap.BlockedBy} runs as administrator, and Windows doesn't let HashBoard click on it." : "";
+        return Reply.Of(new { ok = true, message = "Clicked." + done + blocked, done = done.Length > 0 });
+    }
+
+    async Task<Reply> ScreenType(JsonElement j, PairedPhone who)
+    {
+        if (ScreenRefusal() is string no) return Reply.Fail(403, no);
+        var snap = _host.Jiggle.Snapshot();
+        if (snap.Running && snap.NightMode) return Reply.Fail(409, "Night mode is covering the screen. Turn night mode off first.");
+        var text = Str(j, "text") ?? "";
+        bool enter = Flag(j, "enter");
+        if (text.Length == 0 && !enter) return Reply.Fail(400, "Type something first.");
+        if (text.Length > 500) return Reply.Fail(400, "That's too long to type (500 characters at most).");
+        // the window the agent asked about goes to the front first, so the text lands in it
+        if (Str(j, "ask") is string aid && _host.ScreenAsks.Find(aid) is { Window.Length: > 0 } ask && Native.ScreenControl.FindWindow(ask.Window) is { } w)
+            Native.ScreenControl.BringToFront(w.Handle);
+        int expected = text.Length * 2 + (enter ? 2 : 0);
+        int sent = await Task.Run(() => Native.ScreenControl.Type(text, enter));
+        Log.Write($"phone: {who.Name} typed {text.Length} character(s){(enter ? " and Enter" : "")} into the PC");
+        text = "";
+        if (sent < expected) return Reply.Fail(409, "Windows didn't take all of it. An administrator window or a Windows sign-in or Windows Hello prompt may be in front; those can't be typed into from here.");
+        return Reply.Of(new { ok = true, message = "Typed" + (enter ? " and pressed Enter." : ".") });
+    }
+
+    Reply AskAction(JsonElement j)
+    {
+        var ask = _host.ScreenAsks.Find(Str(j, "ask"));
+        if (ask == null) return Reply.Fail(404, "That request isn't there any more.");
+        if (ask.Open) _host.ScreenAsks.Cancel(ask);
+        return Reply.Of(new { ok = true, message = "Taken off: " + ask.Text });
     }
 
     static JsonElement ReadJson(byte[] body)
@@ -257,6 +391,13 @@ public sealed class PhoneServer : IDisposable
             pc = Environment.MachineName,
             version = AppHost.Version,
             at = now.ToString("HH:mm:ss"),
+            screenControl = _host.Settings.Phone.ScreenControl,
+            // agents' "needs your click": shown on the dashboard as the live window, ready to tap
+            asks = _host.Settings.Phone.ScreenControl ? _host.ScreenAsks.Waiting.Select(x => new
+            {
+                id = x.Id[..12], text = x.Text, window = x.Window, project = x.Project,
+                by = x.AddedBy, age = TimeText.Relative(x.Created, now),
+            }).ToArray() : Array.Empty<object>(),
             jiggler = new
             {
                 running = s.Running,

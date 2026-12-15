@@ -12,6 +12,8 @@ public sealed class PhoneSettings
     public bool Enabled { get; set; }
     /// <summary>The port on this PC (127.0.0.1 only) and on the tailnet (HTTPS).</summary>
     public int Port { get; set; } = 8790;
+    /// <summary>Paired phones may see the PC's screen and click on it (Settings > Phone).</summary>
+    public bool ScreenControl { get; set; } = true;
 }
 
 public sealed class PairedPhone

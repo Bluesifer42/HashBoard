@@ -67,13 +67,14 @@
 <section class="cover">
   <div class="brand"><span class="hash">#</span><h1>HashBoard</h1></div>
   <div class="tagline">A control room for a one-person software studio, on one Windows PC and in your pocket.</div>
-  <div class="meta">Overview of version 0.17.2 · 25 November 2026 · All screenshots show made-up test data, not real projects or accounts</div>
+  <div class="meta">Overview of version 0.18.8 · 14 December 2026 · All screenshots show made-up test data, not real projects or accounts</div>
 </section>
 
 <p class="lead">HashBoard is an always-on desktop app that sits on one PC and keeps track of everything that PC is doing for its
 owner: the servers and tools running on it, the AI coding agents working on different projects, the home media server and
 who is watching it, the jobs that need the PC to stay awake, the API keys that are about to expire, and the small list of
-things that genuinely need a human at the keyboard. Extra tools plug in as modules from a signed store. A matching
+things that genuinely need a human at the keyboard. Extra tools plug in as modules from a signed store, tools that need a
+VPN get one only while they need it, and one Anthropic key, entered once, serves everything that uses Claude. A matching
 dashboard on the owner's phone shows the same picture from anywhere, over a private network.</p>
 
 <div class="questions">
@@ -94,6 +95,7 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <li>Servers were started by hand or with a fussy process manager, and nobody could see them from a phone.</li>
     <li>API keys expire quietly and break things weeks later.</li>
     <li>A home media server is fiddly to set up safely, and easy to restart while someone is halfway through a film.</li>
+    <li>Every tool wants its own API key and its own VPN switch, kept in its own place.</li>
   </ul></div>
   <div class="box"><h3>What HashBoard does about them</h3><ul>
     <li>Finds each project's agent sessions and flags the ones waiting for you (only as much as you allow).</li>
@@ -102,6 +104,7 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <li>Runs your servers as managed services with logs, health checks and restarts, from the PC or the phone.</li>
     <li>Reminds you before keys are due, and keeps only the dates, never the keys.</li>
     <li>Shows who is watching, warns before anything would interrupt them, and sets the server up with a few clicks.</li>
+    <li>One Anthropic key and one VPN route, held by HashBoard and shared by everything that needs them.</li>
   </ul></div>
 </div>
 
@@ -165,6 +168,10 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <h3>The HashBoard agent</h3>
     <p>A Claude Code session set aside to listen for HashBoard. Press "Help me" on a checklist item and it writes you
     step-by-step instructions; tap "Wake" on a project from your phone and it nudges that project's agent.</p>
+    <h3>One key for Claude</h3>
+    <p>The user enters their own Anthropic key once, in Settings. HashBoard keeps it encrypted and makes the calls itself, so
+    modules (and agents, through <code>hb ai</code>) can use Claude without ever seeing the key, under one monthly spending
+    cap, with each one's share of the spend shown.</p>
   </div>
 </div>
 
@@ -220,7 +227,7 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <li>Nudges the mouse so Windows never decides the PC is idle mid-job: for a set time or until a time of day, and it can stop the moment someone really uses the PC.</li>
     <li>Agents attach to it while they work: the first one starts it and the last one to leave stops it, but a run you started yourself is never stopped by an agent.</li>
     <li>Night mode covers the screens with a black "terminal" that types out a short story, so the desktop isn't on show while work carries on. You choose which screens it covers, and an agent can switch it off for a moment to look at the screen.</li>
-    <li>A "busy guard" keeps the PC awake while downloads are still writing or a film is playing, even with the jiggler off.</li>
+    <li>A "busy guard" keeps the PC awake while downloads are still writing or a film is playing, even with the jiggler off. If a window running as administrator blocks the nudges, it still holds Windows awake.</li>
   </ul>
   <div class="pair">
     <div><img class="shot" src="pdf-img/jiggler-c.png"><div class="cap">Running, with 7 h 59 min to go.</div></div>
@@ -261,13 +268,24 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
   <div class="cap">The Media page with one person watching.</div>
 </div>
 
+<div class="feature side">
+  <div class="head"><h3>VPN</h3><span class="tag">only for what needs it</span></div>
+  <ul>
+    <li>Tools that need a VPN send their traffic through a VPN route on this PC (a local SOCKS5 proxy). Everything else, the home network and the private Tailscale network stay off it.</li>
+    <li>The route only ever leaves through the VPN: if the VPN can't come up, the connection is refused, never sent the home way. After it comes up, and every 15 minutes, HashBoard checks where the route really leaves from.</li>
+    <li>Automatic: it switches on when something asks for it and off again once nothing has needed it for a while. A connection you made yourself is never switched off.</li>
+    <li>Works with Windscribe, which HashBoard drives, or watches the adapter of any other VPN. The month's data allowance shows here and on the phone.</li>
+  </ul>
+  <img class="shot" src="pdf-img/vpn-c.png">
+  <div class="cap">The VPN page: on, with the route checked and this month's allowance.</div>
+</div>
 <div class="feature">
   <div class="head"><h3>Modules and setup guides</h3><span class="tag">add only what you use</span></div>
   <ul>
     <li>The Modules page has Browse, Installed, Updates and Sources. A source is a list signed by its publisher; HashBoard remembers the publisher's key the first time you trust it and checks every package's size and fingerprint against the signed list.</li>
     <li>Installs, updates, roll-backs and removals take effect at the next start, and HashBoard offers to restart and come back exactly as it was. Agents can list and check modules, but only you install them.</li>
     <li>A module can bring a setup guide: checks with "Fix it" buttons, numbered steps with Copy buttons for anything done in another app, and a single Windows prompt for changes that need an administrator. The Media setup uses the same guide.</li>
-    <li>Two modules so far: <b>Discs</b> rips your own DVDs and Blu-rays into the media library with MakeMKV, and <b>Archivist</b> is a downloader whose searches and downloads only ever go through a VPN, and wait when it's off.</li>
+    <li>Three modules so far: <b>Discs</b> rips your own DVDs and Blu-rays into the media library with MakeMKV; <b>Archivist</b> is a downloader whose searches and downloads only ever go through HashBoard's VPN route, and which names files with Claude through HashBoard's key; and <b>Recorder</b> records the screen (all screens, one screen, a region or a window) into an MP4, with hotkeys, marks and clips, and <code>hb record</code> so an agent can film its own test run.</li>
   </ul>
   <div class="pair">
     <div><img class="shot" src="pdf-img/modules-c.png"><div class="cap">Installed modules and what each one adds; a restart is offered once a change is ready.</div></div>
@@ -275,10 +293,31 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
   </div>
 </div>
 
+<div class="feature side">
+  <div class="head"><h3>Recorder</h3><span class="tag">a module: screen recording</span></div>
+  <ul>
+    <li>Records all screens, one screen, a dragged region or a single window into an MP4 that plays anywhere, using the graphics card's encoder when there is one.</li>
+    <li>Start and stop from its page, a hotkey or <code>hb record</code>, so an agent can record its own test run. Marks while recording, and clips cut from them.</li>
+    <li>It stops by itself after a set time, so a forgotten recording never fills the drive, and it lifts the jiggler's night mode while it records a covered screen.</li>
+  </ul>
+  <img class="shot" src="pdf-img/record-c.png">
+  <div class="cap">Recording one screen, with two marks.</div>
+</div>
+<div class="feature side">
+  <div class="head"><h3>Claude, through one key</h3><span class="tag">entered once, never handed out</span></div>
+  <ul>
+    <li>The user pastes their own Anthropic key into Settings once. It is encrypted on the PC and only its last four characters are ever shown; its expiry date goes on the Keys page.</li>
+    <li>The built-in agent and every module that needs Claude ask HashBoard to make the call, so no module is given the key or keeps one of its own. Agents can do the same with <code>hb ai</code>.</li>
+    <li>One model, one effort level and one monthly spending cap apply to all of them, and the month's spend is shown per module.</li>
+  </ul>
+  <img class="shot" src="pdf-img/ai-c.png">
+  <div class="cap">Settings: the key (a made-up one), the month's spend by module, the model and the cap.</div>
+</div>
 <div class="feature">
   <div class="head"><h3>The phone dashboard</h3><span class="tag">the same picture, from anywhere</span></div>
   <ul>
-    <li><b>Running now:</b> downloads, disc rips and other jobs with progress bars, speed and time left, how they ended, and who's watching the media server.</li>
+    <li><b>Running now:</b> downloads, disc rips, recordings and other jobs with progress bars, speed and time left, how they ended, and who's watching the media server.</li>
+    <li><b>VPN:</b> whether it's on, where, this month's allowance and what's using it.</li>
     <li><b>Jiggler:</b> start it, move its end time, switch night mode, stop it.</li>
     <li><b>For you:</b> tap an item to read its reason and steps before you're back.</li>
     <li><b>Projects:</b> state, next step, quiet warnings, and "Wake" to nudge a project's agent.</li>
@@ -288,7 +327,7 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <img src="pdf-img/phone-top.png">
     <img src="pdf-img/phone-bottom.png">
   </div>
-  <div class="cap">The phone dashboard, installed as an app (shown with made-up data).</div>
+  <div class="cap">The phone dashboard, installed as an app (shown with made-up data): a download, a recording and a disc rip running, and the VPN on for Archivist.</div>
 </div>
 
 <div class="feature">
@@ -297,7 +336,8 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
     <li>Start with Windows, keep running in the tray, and a Start menu entry so Windows search (and anything that looks an app up by name) finds it.</li>
     <li>Choose which tools appear in the sidebar. A hidden tool keeps working, so agents can still use it.</li>
     <li>Automatic encrypted backups of everything HashBoard keeps, to a folder of your choice and an optional second place, with a one-step restore. The data folder itself can be moved.</li>
-    <li>Pair and remove phones, and manage the optional built-in agent (its own API key, a monthly spending cap).</li>
+    <li>Pair and remove phones.</li>
+    <li>"Claude (your Anthropic key)": enter the key once, see when it expires, set the model and the monthly spending cap, and see what each module has used.</li>
   </ul>
 </div>
 
@@ -306,10 +346,10 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
 <table>
   <tr><th>Area</th><th>How it's handled</th></tr>
   <tr><td>Agent chats</td><td>Three levels per project: <b>Nothing</b> (the default: only file names, sizes and dates), <b>Track</b> (each session's title and whether it's waiting for you), and <b>Let the dashboard agent read them</b>. Message text, prompts and tool results are never read below the top level. Lowering a level takes effect at once; raising it needs your explicit yes.</td></tr>
-  <tr><td>API keys</td><td>The Keys page holds dates and places only. The keys HashBoard itself uses (for its built-in agent, voice notes and the media server) are encrypted with Windows' own protection and never shown again.</td></tr>
+  <tr><td>API keys</td><td>The Keys page holds dates and places only. The keys HashBoard itself uses (the Anthropic key, voice notes and the media server) are encrypted with Windows' own protection and never shown again, apart from their last four characters. Modules and agents ask HashBoard to make a Claude call; they never receive the key.</td></tr>
   <tr><td>Media server</td><td>HashBoard only reads from Jellyfin. What's playing and who is watching appear on your own screens, never in HashBoard's log, which records counts only.</td></tr>
   <tr><td>Modules</td><td>Installed only by the owner, only from sources the owner trusts, and only when the package matches its signed size and fingerprint. A module sees HashBoard through the kit, not its insides.</td></tr>
-  <tr><td>Network</td><td>Everything listens on the PC itself. The phone reaches it only over the private Tailscale network, on paired devices, never the open internet.</td></tr>
+  <tr><td>Network</td><td>Everything listens on the PC itself. The phone reaches it only over the private Tailscale network, on paired devices, never the open internet. The VPN route only ever leaves through the VPN: if the VPN can't come up, the connection is refused rather than sent the home way, and HashBoard checks where the route really leaves from.</td></tr>
   <tr><td>Agents</td><td>Agents can add, report and ask, but changes that affect who sees what, or that could disrupt someone (an "ask before starting" service, a caution note) need the owner's yes.</td></tr>
   <tr><td>Your data</td><td>Plain files on your own PC, encrypted backups, removed checklist items kept in a trash folder, and no audio stored from voice notes.</td></tr>
 </table></div>
@@ -317,17 +357,17 @@ dashboard on the owner's phone shows the same picture from anywhere, over a priv
 <h2><span class="n">5</span>How it's built and checked</h2>
 <ul>
   <li>Built in C# for Windows on .NET 10, as five parts: the core logic, the desktop app, the module kit, the <code>hb</code> command line, and the tests. No third-party packages. Modules live in their own projects and build against the kit alone.</li>
-  <li>Every update runs 357 automated logic checks, and a screen check that drives the real window with made-up data through 176 more (pairing a phone, saving keys, a pretend film playing, a pretend disc rip, and so on), 203 with the Discs and Archivist modules loaded. It takes the screenshots in this document as it goes.</li>
+  <li>Every update runs 422 automated logic checks (and the modules 56 of their own), and a screen check that drives the real window with made-up data through 267 more with the Discs, Archivist and Recorder modules loaded (pairing a phone, saving keys, a pretend film playing, a pretend disc rip, a pretend VPN, a pretend recording, and so on). It takes the screenshots in this document as it goes.</li>
+  <li>Open source under the MIT licence: HashBoard at <code>github.com/Bluesifer42/HashBoard</code>, and the public modules (with the official signed module source) at <code>github.com/Bluesifer42/HashBoard-Modules</code>.</li>
   <li>The update script builds into a staging folder first and swaps it in, so a failed build can't break the installed copy. Running services and the jiggler carry on through the update.</li>
 </ul>
 
-<h2><span class="n">6</span>What's next</h2>
+<div class="keep"><h2><span class="n">6</span>What's next</h2>
 <ul>
   <li><b>Catch-up agent:</b> a short "what changed" summary per project, written by a model, for projects that allow it, with token and spending caps.</li>
   <li><b>Quick commands:</b> typed shortcuts like "timer 10 min" or "start the admin server", with the same rules as everything else.</li>
-  <li><b>The official module source</b> published online, so other people can install the public modules.</li>
-  <li><b>Wider use:</b> support for other agent tools, an importer for existing process-manager setups, and a public build.</li>
-</ul>
+  <li><b>Wider use:</b> support for other agent tools, an importer for existing process-manager setups, and an installer.</li>
+</ul></div>
 
 </body>
 </html>

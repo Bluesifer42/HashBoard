@@ -11,7 +11,7 @@ namespace HashBoard.Kit;
 public static class KitVersion
 {
     public const int Major = 1;
-    public const int Minor = 4;      // 1.1: Board.Host.Vpn; 1.2: Vpn.Done; 1.3: KitUi.OpenButtons / OpenWeb / ChromePath; 1.4: Board.Host.Jiggler, IModuleCommandAsync
+    public const int Minor = 5;      // 1.1: Board.Host.Vpn; 1.2: Vpn.Done; 1.3: KitUi.OpenButtons / OpenWeb / ChromePath; 1.4: Board.Host.Jiggler, IModuleCommandAsync; 1.5: Board.Host.Ai
     public static string Text => $"{Major}.{Minor}";
 
     /// <summary>Whether a module that needs kit <paramref name="needed"/> ("1.0") runs on this kit.</summary>
@@ -107,6 +107,59 @@ public interface IKitHost
 
     /// <summary>The jiggler (kit 1.4): whether it runs, whether night mode covers the screens, and switching night mode while it runs.</summary>
     IKitJiggler Jiggler { get; }
+
+    /// <summary>Claude, through the Anthropic key of whoever runs this HashBoard (kit 1.5). A module asks; it never sees the key.</summary>
+    IKitAi Ai { get; }
+}
+
+/// <summary>
+/// Asking Claude something (kit 1.5). The person using HashBoard enters their own Anthropic key once, in HashBoard's
+/// settings; every module that needs Claude goes through here instead of keeping a key of its own. HashBoard makes the
+/// call, so the key is never handed to a module, and the person's chosen model, effort and monthly cap apply to all of
+/// them. It is never answered with an exception: when Claude can't be used, <see cref="KitAiReply.Ok"/> is false and
+/// <see cref="KitAiReply.Why"/> says why in words the person can read.
+/// </summary>
+public interface IKitAi
+{
+    /// <summary>Whether a call would be answered now, and how this month stands. Cheap: no call is made.</summary>
+    KitAiStatus Status();
+    /// <summary>One question. <paramref name="who"/> is your module's id (spending is counted per module); do not put
+    /// private text in the log. <paramref name="maxTokens"/> 0 = the person's default.</summary>
+    Task<KitAiReply> AskAsync(string who, string system, string prompt, int maxTokens = 0, CancellationToken ct = default);
+}
+
+/// <summary>How Claude stands for modules (a class, so later kits can add to it).</summary>
+public sealed class KitAiStatus
+{
+    public bool Ready { get; init; }
+    /// <summary>Why it can't be used right now, in words ("" when it can).</summary>
+    public string Why { get; init; } = "";
+    public string Model { get; init; } = "";
+    /// <summary>When the key stops working at Anthropic, if the person said.</summary>
+    public DateTime? KeyExpires { get; init; }
+    public decimal SpentUsd { get; init; }
+    public decimal CapUsd { get; init; }
+    /// <summary>Whether the person has saved a key at all.</summary>
+    public bool HasKey { get; init; }
+    /// <summary>Whether the person has let HashBoard and its modules make calls (their switch on the settings page).</summary>
+    public bool Enabled { get; init; }
+    /// <summary>Whether Anthropic turned the saved key down last time it was used.</summary>
+    public bool KeyRejected { get; init; }
+}
+
+/// <summary>An answer from Claude, or the reason there isn't one.</summary>
+public sealed class KitAiReply
+{
+    public bool Ok { get; init; }
+    public string Text { get; init; } = "";
+    /// <summary>When not Ok: the reason, in words for the person.</summary>
+    public string Why { get; init; } = "";
+    /// <summary>When not Ok: true if trying again later may work (no key yet, the cap, a busy or unreachable Claude); false if
+    /// this question itself failed (Claude declined it, or answered with something unreadable).</summary>
+    public bool Later { get; init; }
+    public string Model { get; init; } = "";
+    public long InputTokens { get; init; }
+    public long OutputTokens { get; init; }
 }
 
 /// <summary>

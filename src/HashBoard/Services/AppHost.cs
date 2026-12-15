@@ -28,6 +28,7 @@ public sealed class AppHost : IDisposable
     public ProjectService Projects { get; }
     public SessionHub Sessions { get; }
     public PhoneServer Phone { get; }
+    public ScreenAsks ScreenAsks { get; } = new();
     public VoiceService Voice { get; }
     public ModuleService Modules { get; }
     public AgentService Agent { get; }
@@ -265,6 +266,8 @@ public sealed class AppHost : IDisposable
           hb service add NAME --command "..." [--folder DIR] [--group G] [--health URL] [--open URL]
                               [--after "a, b"] [--env "A=1;B=2"] [--caution "text"] [--ask] [--auto]
 
+          hb ai [status] [--json]       Claude through the owner's one Anthropic key (it is never handed out; his cap applies)
+          hb ai ask --who NAME [--system TEXT] [--max N] [--json] --stdin   ask a question: pipe it in, get the answer (or why not)
           hb vpn [status] [--json]      the VPN: on/off, where, automatic, this month's allowance, who uses the route
           hb vpn need --for NAME [--wait 45] [--json]
                               something needs the VPN: switches it on (automatic) and waits; then send that traffic
@@ -292,6 +295,10 @@ public sealed class AppHost : IDisposable
                               show an agent session on a project's page - only after the owner said yes in chat
           hb project access NAME none|track|read --owner-approved
                               what HashBoard may see of its agent chats - only after the owner said yes in chat
+          hb screen ask "Press Sign in" [--window "part of the window title"] [--project NAME]
+                              put a window that needs ONE click from the owner on their phone dashboard: they
+                              see it live, tap the button, press Click, and it comes off. You never click it.
+          hb screen status ID | hb screen list | hb screen cancel ID
           hb todo add "text" [--why presence|permission|verification|other] [--project NAME] [--note "..."]
                               something only the owner can do at the laptop (lands on their "For you" list)
                               --note = short steps ("1. ... 2. ..."), which he reads on his phone before he's back
@@ -324,6 +331,7 @@ public sealed class AppHost : IDisposable
         if (a.Word(0) == "phone") return await HandlePhone(a, req);
         if (a.Word(0) == "media") return await HandleMedia(a);
         if (a.Word(0) == "vpn") return await HandleVpn(a, req);
+        if (a.Word(0) == "ai") return await HandleAi(a, req);
         if (a.Word(0) == "setup") return await HandleSetup(a);
         if (a.Word(0) is "module" or "modules") return await HandleModule(a, req);
         if (a.Word(0) is "service" or "services") return await HandleService(a, req);
@@ -331,6 +339,57 @@ public sealed class AppHost : IDisposable
         if (ModuleService.CommandIsAsync(req.Args) && await Modules.CommandAsync(req.Args, AgentLabel(req)) is ModuleReply mr)
             return new IpcResponse { Code = mr.Ok ? 0 : 1, Text = mr.Text };
         return Handle(req);
+    }
+
+    /// <summary>
+    /// hb ai: Claude through the Anthropic key the owner saved in HashBoard. Programs that need Claude ask here instead of
+    /// keeping a key of their own; HashBoard makes the call, so the key is never handed over. The owner's model, effort and
+    /// monthly cap apply. Saving or moving the key is the owner's (--owner-approved).
+    /// </summary>
+    async Task<IpcResponse> HandleAi(CliArgs a, IpcRequest req)
+    {
+        IpcResponse Ok(string text) => new() { Code = 0, Text = text };
+        IpcResponse Fail(string text) => new() { Code = 1, Text = text };
+        switch (a.Word(1))
+        {
+            case "": case "status":
+            {
+                var st = KitHost.AiStatus(this);
+                int? days = st.KeyExpires is DateTime e ? (int)(e.Date - DateTime.Today).TotalDays : null;
+                if (a.Has("json"))
+                    return Ok(JsonSerializer.Serialize(new { ready = st.Ready, why = st.Why, hasKey = st.HasKey, enabled = st.Enabled, keyRejected = st.KeyRejected, model = st.Model, keyExpires = st.KeyExpires?.ToString("yyyy-MM-dd"), daysLeft = days, spentUsd = st.SpentUsd, capUsd = st.CapUsd }));
+                return Ok((st.Ready ? "Claude is ready." : "Claude can't be used right now: " + st.Why)
+                    + $" Model {st.Model}; this month ${st.SpentUsd:0.00} of ${st.CapUsd:0.00}."
+                    + (st.KeyExpires is DateTime ke ? $" The key expires {ke:d MMM yyyy}." : ""));
+            }
+            case "ask":
+            {
+                var who = KitHost.CleanWho(a.Get("who") is { Length: > 0 } w ? w : AgentLabel(req));
+                if (string.IsNullOrWhiteSpace(req.Input)) return Fail("Pipe the question in: hb ai ask --who NAME [--system TEXT] [--max N] [--json] --stdin");
+                int max = int.TryParse(a.Get("max"), out var m) ? Math.Clamp(m, 0, 16000) : 0;
+                var r = await KitHost.AiAsk(this, who, a.Get("system") ?? "", req.Input, max, CancellationToken.None);
+                if (a.Has("json"))
+                    return new IpcResponse { Code = r.Ok ? 0 : 1, Text = JsonSerializer.Serialize(new { ok = r.Ok, text = r.Text, why = r.Why, later = r.Later, model = r.Model, inputTokens = r.InputTokens, outputTokens = r.OutputTokens }) };
+                return r.Ok ? Ok(r.Text) : Fail(r.Why);
+            }
+            case "key":
+            {
+                if (!a.Has("owner-approved"))
+                    return Fail("Not done. Saving the Anthropic key is the owner's decision. Ask them in the chat; only if they say yes, run the same command again with --owner-approved.");
+                if (a.Get("from-file") is not { Length: > 0 } file) return Fail("hb ai key --from-file PATH [--expires YYYY-MM-DD] --owner-approved   (the file holds just the key; it is read, never shown)");
+                DateTime? expires = null;
+                if (a.Get("expires") is { Length: > 0 } ex)
+                {
+                    if (!DateTime.TryParseExact(ex, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d)) return Fail("--expires is a date like 2027-03-31.");
+                    expires = d;
+                }
+                if (Agent.ImportKeyFile(file, expires) is string why) return Fail(why);
+                Notifier.Add("agent", "Your Anthropic key was saved from a file", $"Saved by an {AgentLabel(req)}, saying you approved it in chat. It is kept encrypted; modules use it through HashBoard.", toast: false);
+                return Ok($"Saved (ends ...{Settings.Agent.KeyHint}{(expires is DateTime e2 ? $", expires {e2:d MMM yyyy}" : "")}). It is encrypted now; the file it came from can be emptied.");
+            }
+            default:
+                return Fail("hb ai status [--json] | hb ai ask --who NAME [--system TEXT] [--max N] [--json] --stdin | hb ai key --from-file PATH [--expires YYYY-MM-DD] --owner-approved");
+        }
     }
 
     /// <summary>
@@ -1064,6 +1123,51 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    /// <summary>hb screen ask | status | list | cancel : put a window that needs one click on the owner's phone.</summary>
+    IpcResponse HandleScreen(CliArgs a, IpcRequest req)
+    {
+        IpcResponse Ok(string text) => new() { Code = 0, Text = text };
+        IpcResponse Fail(string text) => new() { Code = 1, Text = text };
+        string Line(ScreenAsk x) => $"{x.Id[..8]}  {(x.Clicked is DateTime c ? $"CLICKED {c:HH:mm:ss} by {x.ClickedBy}" : x.Cancelled != null ? "cancelled" : "waiting for the owner")}  "
+            + $"{x.Text}{(x.Window.Length > 0 ? $"  [window: {x.Window}]" : "")}";
+        switch (a.Word(1))
+        {
+            case "ask":
+            {
+                string text = string.Join(" ", a.Words.Skip(2)).Trim();
+                if (text.Length == 0) return Fail("Say what to click: hb screen ask \"Press Sign in\" [--window \"part of the window title\"]");
+                string window = (a.Get("window") ?? "").Trim();
+                string note = "";
+                if (window.Length > 0 && Native.ScreenControl.FindWindow(window) is not { } w) note = $"\nNo window with \"{window}\" in its title is open right now; the owner will see the main screen until there is one.";
+                var project = a.Get("project") is string pn ? Projects.Find(pn) : Projects.ForAgent(null, req.Cwd);
+                var by = AgentLabel(req);
+                var x = ScreenAsks.Add(text, window, project?.Name ?? "", by);
+                Notifier.Add("phone", "Needs your click: " + x.Text, $"On the phone dashboard{(project != null ? " · " + project.Name : "")} · asked by an {by}", toast: false);
+                string off = Settings.Phone.ScreenControl && Settings.Phone.Enabled ? "" : "\nNote: the phone dashboard or its screen view is switched off (Settings > Phone), so the owner can't click it from the phone yet.";
+                return Ok($"On the owner's phone dashboard now ({x.Id[..8]}): {x.Text}{note}{off}\n"
+                    + $"Leave it on screen. Check with: hb screen status {x.Id[..8]}  (says CLICKED once they have). The click is theirs: never click it yourself.");
+            }
+            case "status":
+            {
+                var x = ScreenAsks.Find(a.Word(2));
+                return x == null ? Fail("Give the id hb screen ask printed (at least 4 characters).") : Ok(Line(x));
+            }
+            case "cancel": case "remove":
+            {
+                var x = ScreenAsks.Find(a.Word(2));
+                if (x == null) return Fail("Give the id hb screen ask printed (at least 4 characters).");
+                if (x.Open) ScreenAsks.Cancel(x);
+                return Ok("Taken off the phone dashboard: " + x.Text);
+            }
+            case "": case "list":
+            {
+                var rows = ScreenAsks.Items.Where(x => x.Open || DateTime.Now - x.Created < TimeSpan.FromDays(1)).Select(Line).ToList();
+                return Ok(rows.Count == 0 ? "Nothing is waiting for a click." : string.Join("\n", rows));
+            }
+            default: return Fail("Use: hb screen ask \"text\" [--window \"title part\"] | hb screen status ID | hb screen list | hb screen cancel ID");
+        }
+    }
+
     /// <summary>hb todo add | list | done : the owner's "For you" checklist of things only they can do at the laptop.</summary>
     IpcResponse HandleTodo(CliArgs a, IpcRequest req)
     {
@@ -1090,6 +1194,9 @@ public sealed class AppHost : IDisposable
                 var by = AgentLabel(req);
                 var t = Projects.AddTodo(text, why, a.Get("note") ?? "", project?.Id, by);
                 Notifier.Add("todo", "For you: " + t.Text, $"{TodoRules.WhyText(why)}{(project != null ? " · " + project.Name : "")} · added by an {by}", toast: false);
+                return Ok($"Added for the owner to tap from their phone ({t.Id[..8]}){(project != null ? " under " + project.Name : "")}: {t.Text}\n"
+                        + (Settings.Phone.ScreenControl ? "" : "Note: seeing and clicking the screen is switched off in Settings > Phone, so they can't do it from the phone yet.\n")
+                        + $"Leave the button showing on screen (not covered or minimised). hb todo list --all shows it as done once they've clicked.");
                 return Ok($"Added to the owner's checklist ({t.Id[..8]}){(project != null ? " under " + project.Name : "")}: {t.Text}");
             }
             case "": case "list":
@@ -1384,6 +1491,7 @@ public sealed class AppHost : IDisposable
             case "": case "help": return Ok(Help + ModuleService.HelpText());
             case "project": case "projects": return HandleProject(a, req);
             case "todo": case "todos": return HandleTodo(a, req);
+            case "screen": return HandleScreen(a, req);
             case "note": case "notes": return HandleNote(a, req);
             case "key": case "keys": return HandleKey(a, req);
             case "tasks": return Ok(TaskHub.Text(Tasks.Current(DateTime.Now)));

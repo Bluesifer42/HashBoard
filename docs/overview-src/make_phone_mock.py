@@ -6,11 +6,14 @@ src = open(r"D:\Projects\HashBoard\src\HashBoard\Services\PhonePage.cs", encodin
 html = src.split('public const string Html = """', 1)[1].split('\n""";', 1)[0].lstrip("\n")
 
 state = {
-    "pc": "MY-PC", "version": "0.17.2", "at": "15:20:04",
+    "pc": "MY-PC", "version": "0.18.8", "at": "15:20:04",
     "jiggler": {"running": True, "until": "02:25 Wed", "left": "11h 5m", "night": True, "byAgent": False, "guard": ""},
+    "vpn": {"provider": "windscribe", "state": "On - Amsterdam", "on": True, "note": "On while programs are using it.",
+            "allowance": "Used 3.10 GB of 10.00 GB this month (6.90 GB left).", "problem": "", "users": ["Archivist"]},
     "tasks": [
         {"source": "Jellyfin", "name": "Big Buck Bunny (2008)", "pct": 35, "detail": "Sam on Living room TV", "running": True, "failed": False},
         {"source": "Archivist", "name": "Sita Sings the Blues (2008)", "pct": 87, "detail": "1.31 of 1.50 GB, 2.4 MB/s, about 2 min left", "running": True, "failed": False},
+        {"source": "Recorder", "name": "Screen 1", "pct": None, "detail": "4:12 · 310 MB · 2 marks", "running": True, "failed": False},
         {"source": "Disc rip", "name": "Night of the Living Dead (1968)", "pct": 42, "detail": "Ripping the main film, about 14 min left", "running": True, "failed": False},
     ],
     "todos": [

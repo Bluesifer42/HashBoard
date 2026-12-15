@@ -1262,7 +1262,7 @@ Ok.
     var wanted = MediaSetup.WantedRules(8096);
     Check("media: HashBoard's home rule counts as in place; the other three are missing",
         MediaSetup.Present(wanted[0], rel) && !MediaSetup.Present(wanted[1], rel) && !MediaSetup.Present(wanted[2], rel) && !MediaSetup.Present(wanted[3], rel));
-    var looser = MediaSetup.ParseNetsh(netsh.Replace("Profiles:                             Private\nGrouping:                             HashBoard media", "Profiles:                             Domain,Private,Public\nGrouping:                             HashBoard media"));
+    var looser = MediaSetup.ParseNetsh(netsh.Replace("\r\n", "\n").Replace("Profiles:                             Private\nGrouping:                             HashBoard media", "Profiles:                             Domain,Private,Public\nGrouping:                             HashBoard media"));
     Check("media: a HashBoard rule that was widened by hand (public networks too) isn't counted as in place", !MediaSetup.Present(wanted[0], looser));
 
     var report = new MediaReport

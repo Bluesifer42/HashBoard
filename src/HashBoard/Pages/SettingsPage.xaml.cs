@@ -64,6 +64,8 @@ public partial class SettingsPage : UserControl, IPage
         AgentStatus.Text = agent.NotReady is string why ? why : $"Ready: {ClaudeModels.Find(cfg.Model)?.Name ?? cfg.Model}, {cfg.Effort} effort.";
         AgentStatus.Foreground = Ui.Res(agent.NotReady == null ? "Accent" : "Muted");
         AgentSpend.Text = agent.SpendLine(DateTime.Now);
+        AgentUsedBy.Text = agent.UsedByLine(DateTime.Now);
+        AgentUsedBy.Visibility = AgentUsedBy.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         AgentKeyText.Text = agent.HasKey
             ? $"A key ending in ...{cfg.KeyHint} is saved{(cfg.KeySaved is DateTime d ? $" (since {d:d MMM})" : "")}{(cfg.KeyExpires is DateTime x ? $", expiring {x:d MMM yyyy} (on the Keys screen)" : "")}. It is kept encrypted on this PC and never shown."
               + (cfg.KeyRejected ? " Claude turned it down last time: save a new one." : "")
@@ -154,6 +156,8 @@ public partial class SettingsPage : UserControl, IPage
         var cfg = App.Host.Settings.Phone;
         var now = DateTime.Now;
         PhoneSwitch.IsChecked = cfg.Enabled;
+        ScreenSwitch.IsChecked = cfg.ScreenControl;
+        ScreenSwitch.IsEnabled = cfg.Enabled;
         PhoneStatus.Text = !cfg.Enabled ? "Off. Nothing is listening."
             : ph.Running ? $"On, listening on this PC only (http://127.0.0.1:{ph.Port})." : ph.Error ?? "Starting...";
         PhoneStatus.Foreground = Ui.Res(cfg.Enabled && !ph.Running && ph.Error != null ? "Danger" : "Text");
@@ -217,6 +221,13 @@ public partial class SettingsPage : UserControl, IPage
     {
         PhoneError.Text = text ?? "";
         PhoneError.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void Screen_Click(object sender, RoutedEventArgs e)
+    {
+        App.Host.Settings.Phone.ScreenControl = ScreenSwitch.IsChecked == true;
+        App.Host.SaveSettings();
+        Log.Write("phone: seeing and clicking the screen turned " + (App.Host.Settings.Phone.ScreenControl ? "on" : "off"));
     }
 
     void Phone_Click(object sender, RoutedEventArgs e)

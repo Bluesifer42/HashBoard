@@ -92,6 +92,62 @@ public sealed class KitHost : IKitHost
     public IKitJiggler Jiggler => _jiggler ??= new KitJiggler(_host);
     KitJiggler? _jiggler;
 
+    public IKitAi Ai => _ai ??= new KitAi(_host);
+    KitAi? _ai;
+
+    sealed class KitAi : IKitAi
+    {
+        readonly AppHost _host;
+        public KitAi(AppHost host) => _host = host;
+
+        public KitAiStatus Status() => AiStatus(_host);
+
+        public async Task<KitAiReply> AskAsync(string who, string system, string prompt, int maxTokens = 0, CancellationToken ct = default) =>
+            await AiAsk(_host, who, system, prompt, maxTokens, ct);
+    }
+
+    /// <summary>How Claude stands (used by modules through the kit and by hb ai).</summary>
+    public static KitAiStatus AiStatus(AppHost host)
+    {
+        var a = host.Agent; var cfg = host.Settings.Agent; var now = DateTime.Now;
+        return new KitAiStatus
+        {
+            Ready = a.NotReady == null, Why = a.NotReady ?? "",
+            Model = ClaudeModels.Find(cfg.Model)?.Id ?? "claude-haiku-5-5",
+            KeyExpires = cfg.KeyExpires, SpentUsd = a.Ledger.This(now).Usd, CapUsd = cfg.MonthlyCapUsd,
+            HasKey = a.HasKey, KeyRejected = cfg.KeyRejected, Enabled = cfg.Enabled,
+        };
+    }
+
+    /// <summary>One call to Claude for a module or program: never throws, says why when it can't.</summary>
+    public static async Task<KitAiReply> AiAsk(AppHost host, string who, string system, string prompt, int maxTokens, CancellationToken ct)
+    {
+        who = CleanWho(who);
+        try
+        {
+            var r = await host.Agent.AskAsync(system ?? "", prompt ?? "", ct, who, maxTokens);
+            if (r.Refused) return new KitAiReply { Ok = false, Later = false, Why = "Claude declined to answer that.", Model = r.Model, InputTokens = r.InputTokens, OutputTokens = r.OutputTokens };
+            return new KitAiReply { Ok = true, Text = r.Text, Model = r.Model, InputTokens = r.InputTokens, OutputTokens = r.OutputTokens };
+        }
+        catch (ClaudeException ex)
+        {
+            // Worth trying again later: nothing was sent (no key, switched off, the cap) or Claude/the network wasn't up to it.
+            bool later = ex.Status == 0 || ex.Status is 401 or 403 or 408 or 429 || ex.Status >= 500;
+            return new KitAiReply { Ok = false, Why = ex.Message, Later = later };
+        }
+        catch (OperationCanceledException) { return new KitAiReply { Ok = false, Why = "It was cancelled.", Later = true }; }
+    }
+
+    /// <summary>A name safe to keep in the spending ledger: lowercase letters, digits and dashes, 31 characters at most.</summary>
+    public static string CleanWho(string? who)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in (who ?? "").Trim().ToLowerInvariant())
+            if (char.IsAsciiLetterOrDigit(c) || c == '-') sb.Append(c); else if (c is ' ' or '_' or '.') sb.Append('-');
+        var t = sb.ToString().Trim('-');
+        return t.Length == 0 ? "unknown" : t.Length > 31 ? t[..31] : t;
+    }
+
     sealed class KitJiggler : IKitJiggler
     {
         readonly AppHost _host;

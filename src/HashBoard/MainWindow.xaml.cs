@@ -870,7 +870,7 @@ public static class Snapshotter
             // The private page for the built-in agent's key. The check after saving goes to a closed local port, never to Anthropic.
             host.Agent.BaseUrl = "http://127.0.0.1:1";
             const string phoneFakeKey = "sk-ant-api03-snap-fake-key-000000000000-ABCD";
-            Check("phone: the agent key page is served", Call("GET", "/agent-key").code == 200 && Call("GET", "/agent-key").body.Contains("BUILT-IN AGENT KEY"));
+            Check("phone: the agent key page is served", Call("GET", "/agent-key").code == 200 && Call("GET", "/agent-key").body.Contains("ANTHROPIC KEY"));
             Check("phone: saving a key without a paired phone's key is refused", Call("POST", "/api/agent-key", $"{{\"key\":\"{phoneFakeKey}\"}}").code == 401 && !host.Agent.HasKey);
             Check("phone: something that isn't an API key is refused", Call("POST", "/api/agent-key", "{\"key\":\"hello there\"}", key).code == 400 && !host.Agent.HasKey);
             var saved = Call("POST", "/api/agent-key", $"{{\"key\":\"{phoneFakeKey}\",\"expires\":\"{DateTime.Today.AddDays(30):yyyy-MM-dd}\"}}", key);
@@ -902,6 +902,34 @@ public static class Snapshotter
             Check("agent: the agent marks it done, and the phone shows that and that the agent is listening",
                 doneR.Code == 0 && host.Agent.Requests.First(r => r.Id == reqId).Done != null && st3.body.Contains("woke the ScanGo agent") && st3.body.Contains("\"listening\":true"));
             Check("agent: a fake session id is refused at hello", host.Handle(new IpcRequest { Args = new[] { "agent", "hello", "--session", "local_x; evil" } }).Code == 1);
+            var shot = Call("POST", "/api/screen", "{\"screen\":0}", key);
+            Check("phone: a paired phone gets a picture of the screen (or the plain locked-screen answer)",
+                (shot.code == 200 && shot.body.Contains("data:image/jpeg;base64,")) || (shot.code == 409 && shot.body.Contains("locked")));
+            Check("phone: the screen and clicks need a paired phone, and a click needs a spot on the picture",
+                Call("POST", "/api/screen", "{}").code == 401 && Call("POST", "/api/click", "{\"x\":0.5,\"y\":0.5}").code == 401
+                && Call("POST", "/api/click", "{\"screen\":0}", key).code == 400 && Call("POST", "/api/click", "{\"screen\":0,\"x\":2,\"y\":0.5}", key).code == 400);
+            var askAdd = host.Handle(new IpcRequest { Args = new[] { "screen", "ask", "Press Sign in on the test page", "--window", "No such window xyz" } });
+            var askId = host.ScreenAsks.Waiting.Last().Id;
+            var stAsk = Call("GET", "/api/state", key: key);
+            Check("screen ask: an agent puts a click on the phone dashboard, and is told it can't click it itself",
+                askAdd.Code == 0 && askAdd.Text.Contains("never click it yourself") && askAdd.Text.Contains("isn't") == false
+                && askAdd.Text.Contains("No window with") && stAsk.body.Contains("Press Sign in on the test page") && stAsk.body.Contains("\"asks\":[{"));
+            var askShot = Call("POST", "/api/screen", $"{{\"ask\":\"{askId[..12]}\"}}", key);
+            Check("screen ask: with its window not open, the phone gets the main screen and is told why",
+                (askShot.code == 200 && askShot.body.Contains("No such window xyz")) || askShot.code == 409);
+            var dismissed = Call("POST", "/api/ask-dismiss", $"{{\"ask\":\"{askId[..12]}\"}}", key);
+            var stAsk2 = Call("GET", "/api/state", key: key);
+            var askStatus = host.Handle(new IpcRequest { Args = new[] { "screen", "status", askId[..8] } });
+            Check("screen ask: \"Not needed\" takes it off the dashboard and the agent sees it was cancelled",
+                dismissed.code == 200 && !stAsk2.body.Contains("Press Sign in on the test page") && askStatus.Text.Contains("cancelled"));
+            Check("phone: typing needs a paired phone and something to type (nothing is typed by the check)",
+                Call("POST", "/api/type", "{\"text\":\"x\"}").code == 401 && Call("POST", "/api/type", "{\"text\":\"\"}", key).code == 400
+                && Call("POST", "/api/type", "{\"text\":\"" + new string('a', 501) + "\"}", key).code == 400);
+            host.Settings.Phone.ScreenControl = false;
+            Check("phone: with the switch off in Settings, the screen and clicks are refused",
+                Call("POST", "/api/screen", "{}", key).code == 403 && Call("POST", "/api/click", "{\"screen\":0,\"x\":0.5,\"y\":0.5}", key).code == 403
+                && Call("POST", "/api/type", "{\"text\":\"x\"}", key).code == 403);
+            host.Settings.Phone.ScreenControl = true;
             var st = Call("GET", "/api/state", key: key);
             Check("phone: with the key it sees services, the jiggler and the checklist, and no session titles",
                 st.code == 200 && st.body.Contains("torrent page") && st.body.Contains("Approve the Play Store listing") && !st.body.Contains("SENTINEL") && !st.body.Contains("Driver payouts"));
@@ -1142,6 +1170,41 @@ public static class Snapshotter
             Check("agent: a turned-down key stops the agent and says so", rejected.IsFaulted && acfg.KeyRejected && agent.NotReady!.Contains("turned the saved key down")
                 && host.Notifier.Notes.Any(n => n.Title.Contains("stopped working")));
             agent.SaveKey(fakeKey, null);
+            // One key for everything: programs and modules ask through HashBoard (hb ai / kit 1.5) and never hold the key.
+            agent.FakeCall = (sys, user, ct) => Task.FromResult(new ClaudeReply("Answer for " + user, "end_turn", "claude-haiku-5-5", 100, 10));
+            var aiSt = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "status", "--json" } }); Pump(aiSt);
+            var aiAsk = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "ask", "--who", "Archivist!", "--json" }, Input = "which film?" }); Pump(aiAsk);
+            var aiNone = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "ask", "--who", "x" } }); Pump(aiNone);
+            Check("ai: hb ai status says it is ready, with the model and cap, and never shows the key",
+                aiSt.Result.Code == 0 && aiSt.Result.Text.Contains("\"ready\":true") && aiSt.Result.Text.Contains("claude-haiku-5-5") && aiSt.Result.Text.Contains("\"hasKey\":true") && !aiSt.Result.Text.Contains("sk-ant"));
+            Check("ai: hb ai ask answers the piped question and counts it under a cleaned module name",
+                aiAsk.Result.Code == 0 && aiAsk.Result.Text.Contains("Answer for which film?") && agent.Ledger.This(DateTime.Now).ByWho.ContainsKey("archivist")
+                && agent.UsedByLine(DateTime.Now).Contains("archivist") && !aiAsk.Result.Text.Contains("sk-ant"));
+            Check("ai: a question with nothing piped in is refused", aiNone.Result.Code == 1);
+            Check("ai: a module name is cleaned before it is kept (letters, digits, dashes)",
+                KitHost.CleanWho("Archivist!") == "archivist" && KitHost.CleanWho("My Module_1.x") == "my-module-1-x" && KitHost.CleanWho("  ") == "unknown" && KitHost.CleanWho(new string('a', 80)).Length == 31);
+            var kitReply = KitHost.AiAsk(host, "sample", "s", "kit question", 0, CancellationToken.None); Pump(kitReply);
+            Check("ai: a module's call (kit 1.5) is answered, and when Claude can't be used it gets a reason, not an exception",
+                kitReply.Result.Ok && kitReply.Result.Text.Contains("kit question") && KitHost.AiStatus(host).Ready);
+            agent.FakeCall = (sys, user, ct) => throw new ClaudeException("Claude is overloaded right now.", 529, true);
+            var kitFail = KitHost.AiAsk(host, "sample", "s", "q", 0, CancellationToken.None); Pump(kitFail);
+            Check("ai: a failed call comes back as Ok=false with the reason", !kitFail.Result.Ok && kitFail.Result.Why.Contains("overloaded") && kitFail.Result.Later);
+            var keyFile = AppPaths.File("ai-test-key.txt");
+            File.WriteAllText(keyFile, "sk-ant-import-fake-key-0000000000000-ABCD\r\n");
+            var noOk = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "key", "--from-file", keyFile } }); Pump(noOk);
+            var yesOk = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "key", "--from-file", keyFile, "--expires", "2027-03-31", "--owner-approved" } }); Pump(yesOk);
+            Check("ai: saving a key from a file needs the owner's approval; the reply and settings never carry the key",
+                noOk.Result.Code == 1 && yesOk.Result.Code == 0 && !yesOk.Result.Text.Contains("sk-ant") && acfg.KeyHint == "ABCD" && acfg.KeyExpires == new DateTime(2027, 3, 31)
+                && !File.ReadAllText(AppPaths.File("settings.json")).Contains("sk-ant") && !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(AppPaths.File("agent-key.dat"))).Contains("sk-ant"));
+            File.WriteAllText(keyFile, "this is a sentence and not a key at all");
+            var bad = host.HandleAsync(new IpcRequest { Args = new[] { "ai", "key", "--from-file", keyFile, "--owner-approved" } }); Pump(bad);
+            Check("ai: a file that holds more than a key is not taken", bad.Result.Code == 1 && acfg.KeyHint == "ABCD");
+            File.Delete(keyFile);
+            host.Scheduler.Keys.Add(new KeyRecord { Name = "Built-in agent (Claude API)", Provider = "Anthropic", UsedIn = "HashBoard built-in agent" });
+            agent.SaveKey(fakeKey, null);
+            Check("ai: the Keys screen has one Anthropic entry (an old per-agent entry is renamed in place, not duplicated)",
+                host.Scheduler.Keys.Count(k => k.Name == AgentService.KeyName) == 1 && host.Scheduler.Keys.All(k => k.Name != "Built-in agent (Claude API)")
+                && host.Handle(new IpcRequest { Args = new[] { "help" } }).Text.Contains("hb ai ask"));
             agent.FakeCall = null;
             w.Navigate("settings"); Pump(Task.Delay(300));
             var sp = w.Page<SettingsPage>("settings");

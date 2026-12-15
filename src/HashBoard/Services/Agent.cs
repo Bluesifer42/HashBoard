@@ -7,9 +7,10 @@ using HashBoard.Native;
 namespace HashBoard.Services;
 
 /// <summary>
-/// The built-in agent's account side: the API key (encrypted for this Windows account, never shown or logged), the
-/// model, effort and monthly cap the owner chose, and the spending ledger. Every call goes through <see cref="AskAsync"/>,
-/// which refuses when the agent is off, has no key, or would go over the cap.
+/// HashBoard's one Anthropic account: the API key (encrypted for this Windows account, never shown or logged), the
+/// model, effort and monthly cap the owner chose, and the spending ledger. The key belongs to whoever runs this HashBoard,
+/// and it serves the built-in agent and every installed module alike, but only HashBoard ever holds it: they ask, HashBoard
+/// calls. Every call goes through <see cref="AskAsync"/>, which refuses when it is off, has no key, or would go over the cap.
 /// </summary>
 public sealed class AgentService
 {
@@ -17,7 +18,9 @@ public sealed class AgentService
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(120) };
     string KeyPath => AppPaths.File("agent-key.dat");
     string LedgerPath => AppPaths.File("agent-spend.json");
-    public const string KeyName = "Built-in agent (Claude API)";
+    public const string KeyName = "Anthropic key (HashBoard)";
+    /// <summary>What the Keys-screen entry was called before one key served every module.</summary>
+    const string OldKeyName = "Built-in agent (Claude API)";
 
     public AgentService(AppHost host)
     {
@@ -89,16 +92,17 @@ public sealed class AgentService
     void TrackKey(DateTime? expires)
     {
         var keys = _host.Scheduler.Keys;
-        var k = keys.FirstOrDefault(x => x.Name == KeyName);
+        var k = keys.FirstOrDefault(x => x.Name == KeyName) ?? keys.FirstOrDefault(x => x.Name == OldKeyName);
         if (k == null)
         {
-            k = new KeyRecord
-            {
-                Name = KeyName, Provider = "Anthropic", UsedIn = "HashBoard built-in agent",
-                Notes = "HashBoard keeps this key encrypted on this PC. When you replace it at Anthropic, save the new one in Settings > Agent.",
-            };
+            k = new KeyRecord { Name = KeyName, Provider = "Anthropic" };
             keys.Add(k);
         }
+        // One key for everything that uses Claude through HashBoard (an old entry is renamed in place, not duplicated).
+        k.Name = KeyName;
+        keys.RemoveAll(x => !ReferenceEquals(x, k) && x.Name == OldKeyName);
+        k.UsedIn = "HashBoard: the built-in agent and every module that asks Claude something";
+        k.Notes = "HashBoard keeps this key encrypted on this PC; modules never see it. When you replace it at Anthropic, save the new one in Settings > Agent.";
         KeyMath.MarkRotated(k, DateTime.Today);
         int life = expires is DateTime e ? Math.Max(1, (int)(e.Date - DateTime.Today).TotalDays) : 90;
         k.RotateEveryDays = life;
@@ -222,16 +226,23 @@ public sealed class AgentService
 
     // ------------------------------------------------------------------ calls
 
-    /// <summary>One call to Claude, within the cap. Throws <see cref="ClaudeException"/> with a plain reason when it can't.</summary>
-    public async Task<ClaudeReply> AskAsync(string system, string user, CancellationToken ct)
+    readonly object _spendLock = new();
+
+    /// <summary>
+    /// One call to Claude, within the cap. <paramref name="who"/> says who is asking (the agent, or a module's id) so the
+    /// month's spending can be told apart. <paramref name="maxTokens"/> 0 = the owner's default. Throws
+    /// <see cref="ClaudeException"/> with a plain reason when it can't.
+    /// </summary>
+    public async Task<ClaudeReply> AskAsync(string system, string user, CancellationToken ct, string who = "agent", int maxTokens = 0)
     {
         if (NotReady is string why) throw new ClaudeException(why, 0, false);
         var now = DateTime.Now;
         string model = ClaudeModels.Find(Cfg.Model)?.Id ?? "claude-haiku-5-5";
-        int max = Math.Clamp(Cfg.MaxOutputTokens, 256, 16000);
-        var worst = SpendLedger.WorstCase(model, system.Length + user.Length, max);
-        if (!Ledger.Allows(now, Cfg.MonthlyCapUsd, worst))
-            throw new ClaudeException($"That could go over this month's cap of ${Cfg.MonthlyCapUsd:0.00} (${Ledger.This(now).Usd:0.00} spent so far), so it wasn't sent.", 0, false);
+        int max = Math.Clamp(maxTokens > 0 ? maxTokens : Cfg.MaxOutputTokens, 256, 16000);
+        decimal worst = SpendLedger.WorstCase(model, system.Length + user.Length, max);
+        lock (_spendLock)
+            if (!Ledger.Allows(now, Cfg.MonthlyCapUsd, worst))
+                throw new ClaudeException($"That could go over this month's cap of ${Cfg.MonthlyCapUsd:0.00} (${Ledger.This(now).Usd:0.00} spent so far), so it wasn't sent.", 0, false);
         try
         {
             ClaudeReply reply;
@@ -241,8 +252,11 @@ public sealed class AgentService
                 var key = ReadKey() ?? throw new ClaudeException("The saved key couldn't be opened. Save it again.", 0, false);
                 reply = await new ClaudeClient(_http, BaseUrl).AskAsync(key, model, Cfg.Effort, system, user, max, ct);
             }
-            Ledger.Record(now, reply, model);
-            try { JsonFile.Save(LedgerPath, Ledger); } catch (Exception ex) { Log.Write("agent: spend save failed: " + ex.Message); }
+            lock (_spendLock)
+            {
+                Ledger.Record(now, reply, model, who);
+                try { JsonFile.Save(LedgerPath, Ledger); } catch (Exception ex) { Log.Write("agent: spend save failed: " + ex.Message); }
+            }
             Changed?.Invoke();
             return reply;
         }
@@ -250,9 +264,30 @@ public sealed class AgentService
         {
             Cfg.KeyRejected = true;
             _host.SaveSettings();
-            _host.Notifier.Add("agent", "The built-in agent's key stopped working", ex.Message, toast: true);
+            _host.Notifier.Add("agent", "Your Anthropic key stopped working", ex.Message, toast: true);
             Changed?.Invoke();
             throw;
         }
+    }
+
+    /// <summary>Who asked what this month, for the settings page (what each used, never what was asked).</summary>
+    public string UsedByLine(DateTime now)
+    {
+        var by = Ledger.This(now).ByWho.Where(w => w.Value.Calls > 0).OrderByDescending(w => w.Value.Usd).ToList();
+        return by.Count == 0 ? "" : "Used this month by: " + string.Join(", ", by.Select(w => $"{w.Key} ({w.Value.Calls} call{(w.Value.Calls == 1 ? "" : "s")}, ${w.Value.Usd:0.0000})"));
+    }
+
+    /// <summary>
+    /// Saves the key a text file holds (the owner moving a key that used to sit in a tool's own file): the file is read and
+    /// the key goes straight into the encrypted store, never into a reply or the log. Null, or why not.
+    /// </summary>
+    public string? ImportKeyFile(string path, DateTime? expires)
+    {
+        string text;
+        try { text = File.ReadAllText(path).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return "That file couldn't be read: " + ex.Message; }
+        if (text.Length < 20 || text.Contains(' ') || text.Contains('\n')) return "That file doesn't look like it holds just an API key.";
+        SaveKey(text, expires);
+        return null;
     }
 }

@@ -35,6 +35,17 @@ var request = new IpcRequest
 };
 string first = raw.Count > 0 ? raw[0].ToLowerInvariant() : "help";
 
+// --stdin: the text to work on comes in on standard input (long, or private enough to keep off the command line).
+int si = raw.FindIndex(a => a.Equals("--stdin", StringComparison.OrdinalIgnoreCase));
+if (si >= 0)
+{
+    raw.RemoveAt(si);
+    request.Args = raw.ToArray();
+    if (Console.IsInputRedirected)
+        using (var stdin = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false)))
+            request.Input = stdin.ReadToEnd();
+}
+
 // The HashBoard agent's way of hearing requests. Both ask HashBoard every second and print each new request as one line;
 // they print nothing else, so waiting costs nothing. If HashBoard is closed or restarting they just keep asking.
 //   hb agent wait    - run in the background: finishes as soon as there is a request (the agent is woken once,

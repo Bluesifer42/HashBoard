@@ -45,18 +45,19 @@
 
             <Border x:Name="AgentCard" Style="{StaticResource Card}" Margin="0,14,0,0">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource H2}" Text="BUILT-IN AGENT"/>
+                    <TextBlock Style="{StaticResource H2}" Text="CLAUDE (YOUR ANTHROPIC KEY)"/>
                     <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
-                               Text="The Claude account the built-in agent uses (catch-up summaries, as they are built). It only ever reads agent chats of projects set to &quot;Let the dashboard agent read them&quot;, and it stops for the month when it reaches your cap."/>
+                               Text="Your own Anthropic key, entered once, here. HashBoard's built-in agent and every installed module that needs Claude use it through HashBoard, so the key is never given to a module and no module keeps one of its own. Your model, effort and monthly cap apply to all of them, and they stop for the month when the cap is reached. The built-in agent only ever reads agent chats of projects set to &quot;Let the dashboard agent read them&quot;."/>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                         <TextBlock x:Name="AgentListenText" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="480"/>
                         <Button x:Name="AgentOpenBtn" Style="{StaticResource BtnGhost}" Content="Open HashBoard agent" Margin="12,0,0,0" Click="AgentOpen_Click"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
                                Text="The HashBoard agent is a Claude Code session in the Claude app. It takes HashBoard's requests (wake a project's agent, Help me on a checklist item) through &quot;hb agent wait&quot;, using your Claude plan, not this key. The API key below is only for calls HashBoard makes itself."/>
-                    <CheckBox x:Name="AgentSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Let the built-in agent make calls" Click="AgentSwitch_Click"/>
+                    <CheckBox x:Name="AgentSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Let HashBoard and its modules make calls" Click="AgentSwitch_Click"/>
                     <TextBlock x:Name="AgentStatus" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     <TextBlock x:Name="AgentSpend" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="AgentUsedBy" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
                     <TextBlock Style="{StaticResource Label}" Text="API key (from your Anthropic console)" Margin="0,14,0,0"/>
                     <PasswordBox x:Name="AgentKeyBox" Margin="0,4,0,0" Padding="8,6" FontSize="13"
@@ -92,6 +93,7 @@
                                Text="Your own dashboard on your phone: start, stop or restart services, start the jiggler or change when it stops, and see what is waiting for you. Only over your private Tailscale network, never the open internet, and only on phones you pair here."/>
                     <CheckBox x:Name="PhoneSwitch" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Phone dashboard" Click="Phone_Click"/>
                     <TextBlock x:Name="PhoneStatus" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <CheckBox x:Name="ScreenSwitch" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Paired phones can see the screen and click on it" Click="Screen_Click"/>
                     <TextBlock x:Name="TailnetStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                     <WrapPanel x:Name="PhoneButtons" Margin="0,10,0,0">
                         <Button x:Name="ServeOnBtn" Content="Make it reachable on your tailnet..." Margin="0,0,8,8" Click="ServeOn_Click"/>
