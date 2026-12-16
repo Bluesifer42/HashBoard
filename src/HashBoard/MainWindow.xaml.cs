@@ -928,8 +928,12 @@ public static class Snapshotter
             host.Settings.Phone.ScreenControl = false;
             Check("phone: with the switch off in Settings, the screen and clicks are refused",
                 Call("POST", "/api/screen", "{}", key).code == 403 && Call("POST", "/api/click", "{\"screen\":0,\"x\":0.5,\"y\":0.5}", key).code == 403
-                && Call("POST", "/api/type", "{\"text\":\"x\"}", key).code == 403);
+                && Call("POST", "/api/type", "{\"text\":\"x\"}", key).code == 403
+                && Call("POST", "/api/type", "{\"text\":\"\",\"clear\":true}", key).code == 403
+                && Call("POST", "/api/type", "{\"text\":\"\",\"clear\":true}").code == 401);
             host.Settings.Phone.ScreenControl = true;
+            Check("phone: the Type box has Clear box and \"Clear the box first\"",
+                Call("GET", "/").body is var pg && pg.Contains("id=\"typeWipeNow\"") && pg.Contains("id=\"typeWipe\"") && pg.Contains("clear: true"));
             var st = Call("GET", "/api/state", key: key);
             Check("phone: with the key it sees services, the jiggler and the checklist, and no session titles",
                 st.code == 200 && st.body.Contains("torrent page") && st.body.Contains("Approve the Play Store listing") && !st.body.Contains("SENTINEL") && !st.body.Contains("Driver payouts"));

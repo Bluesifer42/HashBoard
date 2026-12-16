@@ -181,11 +181,15 @@ input.wide { width:100%; }
   <div id="screenInfo"></div>
   <div id="screenWrap"><div id="screenBox"><img id="screenImg" alt=""><div id="screenMark"></div></div></div>
   <div id="screenType">
-    <div class="muted">First tap the box on the picture and press Click, so the cursor is in it. What you type goes straight to the PC and isn't kept anywhere.</div>
+    <div class="muted">First tap the box on the picture and press Click, so the cursor is in it. What you type goes straight to the PC and isn't kept anywhere. Clear box empties the box the cursor is in.</div>
     <form id="typeForm" autocomplete="on" onsubmit="return false">
       <input id="typeText" class="wide" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Type or fill from your password manager">
       <div class="actions">
+        <label class="muted"><input id="typeWipe" type="checkbox" style="width:auto;min-height:0"> Clear the box first</label>
         <label class="muted"><input id="typeEnter" type="checkbox" style="width:auto;min-height:0"> Press Enter after</label>
+      </div>
+      <div class="actions">
+        <button type="button" id="typeWipeNow">Clear box</button>
         <span class="grow"></span>
         <button type="button" id="typeShow">Show</button>
         <button type="button" id="typeCancel">Cancel</button>
@@ -450,15 +454,21 @@ function screenShow(todo) {
   screenLoad(); screenTimer();
 }
 $("screenOpen").addEventListener("click", () => screenShow(null));
-function typeClear() { $("typeText").value = ""; $("typeText").type = "password"; $("typeShow").textContent = "Show"; }
+function typeClear() { $("typeText").value = ""; $("typeText").type = "password"; $("typeShow").textContent = "Show"; $("typeWipe").checked = false; }
 $("screenTypeBtn").addEventListener("click", () => { $("screenType").classList.toggle("on"); if ($("screenType").classList.contains("on")) $("typeText").focus(); else typeClear(); });
 $("typeShow").addEventListener("click", () => { const t = $("typeText"); t.type = t.type === "password" ? "text" : "password"; $("typeShow").textContent = t.type === "password" ? "Show" : "Hide"; });
 $("typeCancel").addEventListener("click", () => { typeClear(); $("screenType").classList.remove("on"); });
+$("typeWipeNow").addEventListener("click", async () => {
+  $("typeWipeNow").disabled = true;
+  try { const r = await api("/api/type", { text: "", clear: true, ask: scr.todo ? scr.todo.id : "" }); toast(r.message); }
+  catch (e) { toast(e.message, true); }
+  finally { $("typeWipeNow").disabled = false; setTimeout(screenLoad, 700); }
+});
 $("typeSend").addEventListener("click", async () => {
-  const text = $("typeText").value, enter = $("typeEnter").checked;
-  if (!text && !enter) { toast("Type something first.", true); return; }
+  const text = $("typeText").value, enter = $("typeEnter").checked, clear = $("typeWipe").checked;
+  if (!text && !enter && !clear) { toast("Type something first.", true); return; }
   $("typeSend").disabled = true;
-  try { const r = await api("/api/type", { text, enter, ask: scr.todo ? scr.todo.id : "" }); toast(r.message); typeClear(); $("screenType").classList.remove("on"); }
+  try { const r = await api("/api/type", { text, enter, clear, ask: scr.todo ? scr.todo.id : "" }); toast(r.message); typeClear(); $("screenType").classList.remove("on"); }
   catch (e) { toast(e.message, true); }
   finally { $("typeSend").disabled = false; setTimeout(screenLoad, 900); }
 });

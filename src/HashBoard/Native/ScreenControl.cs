@@ -79,10 +79,22 @@ internal static class ScreenControl
 
     static INPUT Key(ushort vk, ushort scan, uint flags) => new() { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } } };
 
-    /// <summary>Types the text into whatever has the keyboard (as Unicode characters), then Enter if asked.
+    /// <summary>Key events sent to empty the box first (Ctrl+A, Delete).</summary>
+    public const int ClearEvents = 6;
+
+    /// <summary>Types the text into whatever has the keyboard (as Unicode characters), then Enter if asked. With
+    /// <paramref name="clear"/> it first empties the box the cursor is in (Ctrl+A selects what's in it, Delete removes it).
     /// Returns how many key events Windows took (0 = blocked, e.g. an administrator window is in front).</summary>
-    public static int Type(string text, bool enter)
+    public static int Type(string text, bool enter, bool clear = false)
     {
+        int sent = 0;
+        if (clear)
+        {
+            var wipe = new[] { Key(0x11, 0, 0), Key(0x41, 0, 0), Key(0x41, 0, KEYEVENTF_KEYUP), Key(0x11, 0, KEYEVENTF_KEYUP),
+                               Key(0x2E, 0, 0), Key(0x2E, 0, KEYEVENTF_KEYUP) };
+            sent += (int)SendInput((uint)wipe.Length, wipe, Marshal.SizeOf<INPUT>());
+            Thread.Sleep(80);
+        }
         var list = new List<INPUT>(text.Length * 2 + 2);
         foreach (char c in text)
         {
@@ -91,7 +103,6 @@ internal static class ScreenControl
         }
         if (enter) { list.Add(Key(0x0D, 0, 0)); list.Add(Key(0x0D, 0, KEYEVENTF_KEYUP)); }
         var arr = list.ToArray();
-        int sent = 0;
         // a few characters at a time, so a slow page keeps up
         for (int i = 0; i < arr.Length; i += 8)
         {

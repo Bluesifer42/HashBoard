@@ -348,18 +348,20 @@ public sealed class PhoneServer : IDisposable
         var snap = _host.Jiggle.Snapshot();
         if (snap.Running && snap.NightMode) return Reply.Fail(409, "Night mode is covering the screen. Turn night mode off first.");
         var text = Str(j, "text") ?? "";
-        bool enter = Flag(j, "enter");
-        if (text.Length == 0 && !enter) return Reply.Fail(400, "Type something first.");
+        bool enter = Flag(j, "enter"), clear = Flag(j, "clear");
+        if (text.Length == 0 && !enter && !clear) return Reply.Fail(400, "Type something first.");
         if (text.Length > 500) return Reply.Fail(400, "That's too long to type (500 characters at most).");
         // the window the agent asked about goes to the front first, so the text lands in it
         if (Str(j, "ask") is string aid && _host.ScreenAsks.Find(aid) is { Window.Length: > 0 } ask && Native.ScreenControl.FindWindow(ask.Window) is { } w)
             Native.ScreenControl.BringToFront(w.Handle);
-        int expected = text.Length * 2 + (enter ? 2 : 0);
-        int sent = await Task.Run(() => Native.ScreenControl.Type(text, enter));
-        Log.Write($"phone: {who.Name} typed {text.Length} character(s){(enter ? " and Enter" : "")} into the PC");
+        int expected = text.Length * 2 + (enter ? 2 : 0) + (clear ? Native.ScreenControl.ClearEvents : 0);
+        int count = text.Length;
+        int sent = await Task.Run(() => Native.ScreenControl.Type(text, enter, clear));
+        Log.Write($"phone: {who.Name} {(clear ? "cleared a box" + (count > 0 ? " and " : "") : "")}{(count > 0 || !clear ? $"typed {count} character(s)" : "")}{(enter ? " and Enter" : "")} on the PC");
         text = "";
         if (sent < expected) return Reply.Fail(409, "Windows didn't take all of it. An administrator window or a Windows sign-in or Windows Hello prompt may be in front; those can't be typed into from here.");
-        return Reply.Of(new { ok = true, message = "Typed" + (enter ? " and pressed Enter." : ".") });
+        string done = count == 0 && clear ? "Cleared the box" : clear ? "Cleared the box and typed" : "Typed";
+        return Reply.Of(new { ok = true, message = done + (enter ? " and pressed Enter." : ".") });
     }
 
     Reply AskAction(JsonElement j)
