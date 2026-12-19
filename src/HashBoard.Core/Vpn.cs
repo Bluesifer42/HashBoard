@@ -105,6 +105,10 @@ public sealed class VpnController
     /// <summary>Tick quickly (every 2 s) for a while after a connect or disconnect, so the page catches up.</summary>
     public bool Fast => _now() < _fastUntil || Busy.Length > 0;
     public bool Up => Last.Connected && Last.Route != null;
+    /// <summary>When it last came up (as HashBoard saw it).</summary>
+    public DateTime UpSince { get; private set; }
+    /// <summary>How long it has been up; null while it isn't. Unknown (up before HashBoard looked) counts as long.</summary>
+    public TimeSpan? UpFor => Up ? (UpSince == default ? TimeSpan.MaxValue : _now() - UpSince) : null;
 
     public IVpnProvider Provider
     {
@@ -154,7 +158,7 @@ public sealed class VpnController
             {
                 // came up: HashBoard's own only if it asked just before (after a restart, the saved flag stands)
                 if (Saved.AutoConnected && _looked && now - _askedAt > OwnerWindow) { Saved.AutoConnected = false; SaveState(true); }
-                _epoch++; _proofDue = now + TimeSpan.FromSeconds(4); Proof = null;
+                _epoch++; _proofDue = now + TimeSpan.FromSeconds(4); Proof = null; UpSince = now;
                 _retryAt = DateTime.MinValue;        // it worked: the next time something needs it, connect at once
                 VpnDns.Forget();
                 Log($"vpn: up ({st.Location})");

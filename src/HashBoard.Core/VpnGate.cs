@@ -47,13 +47,26 @@ public sealed class VpnGate : IDisposable
     public DateTime LastRefusalAt { get; private set; }
     public long Refused => Interlocked.Read(ref _refused);
     long _refused;
+    readonly Func<TimeSpan?> _upFor;
+
+    /// <summary>A VPN that has only just come up may not carry name lookups or connections for a few seconds: while it
+    /// has been up for less than this, a failed lookup or connection is tried again (every second) instead of refused.
+    /// Seen 2026-12-19: Jackett's lookups refused in the very second the VPN came back.</summary>
+    public TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(10);
+    /// <summary>The name lookup through the VPN; tests replace it.</summary>
+    public Func<string, VpnRoute, CancellationToken, Task<IPAddress?>> Lookup { get; set; } = VpnDns.LookupAsync;
 
     /// <param name="need">Asked for each connection with who wants it: the route when the VPN is (or comes) up, else
     /// why not. It is where automatic mode switches the VPN on and keeps it on while it is used.</param>
-    public VpnGate(Func<string, CancellationToken, Task<(VpnRoute? Route, string Why)>> need, Action<string> log, int port = DefaultPort)
+    /// <param name="upFor">How long the VPN has been up (null while it isn't): for Settle.</param>
+    public VpnGate(Func<string, CancellationToken, Task<(VpnRoute? Route, string Why)>> need, Action<string> log, int port = DefaultPort,
+                   Func<TimeSpan?>? upFor = null)
     {
-        _need = need; _log = log; Port = port;
+        _need = need; _log = log; Port = port; _upFor = upFor ?? (() => null);
     }
+
+    /// <summary>Has the VPN only just come up (so a failure may just be it settling)?</summary>
+    bool Settling() => _upFor() is TimeSpan t && t < Settle;
 
     public void Start() => _ = Task.Run(ListenLoop);
 
@@ -164,32 +177,50 @@ public sealed class VpnGate : IDisposable
                 await Reply(s, 2); Refuse(who, $"{host} is not on the internet"); return;
             }
 
-            // the VPN (automatic mode switches it on; this waits for it)
-            var (route, why) = await _need(who, _stop.Token);
-            if (route == null) { await Reply(s, 3); Refuse(who, why); return; }
+            // the VPN (automatic mode switches it on; this waits for it). Just come up, it gets a few seconds to settle.
+            Socket up;
+            int tries = 0;
+            while (true)
+            {
+                tries++;
+                var (route, why) = await _need(who, _stop.Token);
+                if (route == null) { await Reply(s, 3); Refuse(who, why); return; }
 
-            if (ip == null)
-            {
-                var found = await VpnDns.LookupAsync(host!, route, _stop.Token);
-                if (found == null) { await Reply(s, 4); Refuse(who, $"couldn't find {host} (looked up through the VPN)"); return; }
-                if (!VpnAddress.IsInternet(found)) { await Reply(s, 2); Refuse(who, $"{host} points into a private network"); return; }
-                ip = found;
-            }
+                var target = ip;
+                if (target == null)
+                {
+                    var found = await Lookup(host!, route, _stop.Token);
+                    if (found == null)
+                    {
+                        if (Settling()) { await Task.Delay(1000, _stop.Token); continue; }
+                        await Reply(s, 4);
+                        Refuse(who, $"couldn't find {host} (looked up through the VPN{(tries > 1 ? $", tried {tries} times as it came up" : "")})");
+                        return;
+                    }
+                    if (!VpnAddress.IsInternet(found)) { await Reply(s, 2); Refuse(who, $"{host} points into a private network"); return; }
+                    target = found;
+                }
 
-            var up = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                up.Bind(new IPEndPoint(route.Local, 0));          // out through the tunnel and nowhere else
-                using var cc = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                cc.CancelAfter(ConnectLimit);
-                await up.ConnectAsync(new IPEndPoint(ip, port), cc.Token);
-            }
-            catch (Exception ex)
-            {
-                up.Dispose();
-                await Reply(s, ex is SocketException { SocketErrorCode: SocketError.ConnectionRefused } ? (byte)5 : (byte)4);
-                _log($"VPN route: {who} couldn't reach {host ?? ip.ToString()}:{port} ({ex.GetType().Name})");
-                return;
+                up = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    up.Bind(new IPEndPoint(route.Local, 0));          // out through the tunnel and nowhere else
+                    using var cc = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                    cc.CancelAfter(ConnectLimit);
+                    await up.ConnectAsync(new IPEndPoint(target, port), cc.Token);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    up.Dispose();
+                    if (_stop.IsCancellationRequested) return;
+                    bool refused = ex is SocketException { SocketErrorCode: SocketError.ConnectionRefused };
+                    if (!refused && Settling()) { await Task.Delay(1000, _stop.Token); continue; }
+                    await Reply(s, refused ? (byte)5 : (byte)4);
+                    _log($"VPN route: {who} couldn't reach {host ?? target.ToString()}:{port} ({ex.GetType().Name}"
+                         + (tries > 1 ? $", tried {tries} times as the VPN came up" : "") + ")");
+                    return;
+                }
             }
             await Reply(s, 0);
             Interlocked.Increment(ref count.Open); Interlocked.Increment(ref count.Total); count.Last = DateTime.Now;

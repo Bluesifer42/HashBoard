@@ -1664,6 +1664,58 @@ Ok.
     finally { try { File.Delete(statePath); } catch { } }
 }
 
+// ------------------------------------------------------------------ VPN route: a VPN that has only just come up settles
+{
+    var settleRoute = new VpnRoute(System.Net.IPAddress.Loopback, Array.Empty<System.Net.IPAddress>(), "FakeVpn");
+    TimeSpan? upFor = TimeSpan.FromSeconds(1);
+    int lookups = 0; Func<int, System.Net.IPAddress?> answer = _ => null;
+    var glog = new List<string>();
+    using var sg = new VpnGate((who, ct) => Task.FromResult<(VpnRoute?, string)>((settleRoute, "")), l => { lock (glog) glog.Add(l); }, 39120, () => upFor)
+    {
+        Settle = TimeSpan.FromSeconds(3),
+        Lookup = (h, r, ct) => { lookups++; return Task.FromResult(answer(lookups)); },
+    };
+    sg.Start();
+    for (int i = 0; i < 50 && !sg.Listening; i++) Thread.Sleep(50);
+    byte AskName(string n)
+    {
+        using var c = new System.Net.Sockets.TcpClient("127.0.0.1", 39120);
+        var s = c.GetStream();
+        s.Write(new byte[] { 5, 1, 0 }); s.ReadExactly(new byte[2]);
+        s.Write(new byte[] { 5, 1, 0, 3, (byte)n.Length }.Concat(System.Text.Encoding.ASCII.GetBytes(n)).Concat(new byte[] { 1, 187 }).ToArray());
+        var rep = new byte[10]; s.ReadExactly(rep);
+        return rep[1];
+    }
+
+    // just up: the first lookups fail, the third works; then the VPN counts as settled, so the connection's failure
+    // (bound to this PC's loopback, it can't reach the internet) is reported at once - nothing is sent anywhere
+    answer = n => { if (n >= 3) { upFor = TimeSpan.FromMinutes(1); return System.Net.IPAddress.Parse("1.1.1.1"); } return null; };
+    var settleSw = System.Diagnostics.Stopwatch.StartNew();
+    byte settleR1 = AskName("example.com");
+    Check("vpn route settling: a lookup that fails as the VPN comes up is tried again (not refused)", lookups == 3 && settleR1 == 4
+        && !sg.LastRefusal.Contains("couldn't find") && glog.Any(l => l.Contains("couldn't reach example.com")));
+    Check("vpn route settling: ...about a second apart", settleSw.Elapsed >= TimeSpan.FromSeconds(1.8) && settleSw.Elapsed < TimeSpan.FromSeconds(6));
+
+    // settled: a failed lookup is refused at once, as before
+    lookups = 0; answer = _ => null; upFor = TimeSpan.FromMinutes(1); settleSw.Restart();
+    byte settleR2 = AskName("example.com");
+    Check("vpn route settling: once settled, a failed lookup is refused at once", settleR2 == 4 && lookups == 1 && settleSw.Elapsed < TimeSpan.FromSeconds(1)
+        && sg.LastRefusal.Contains("couldn't find example.com") && !sg.LastRefusal.Contains("tried"));
+
+    // just up but it never answers: it gives up when the settle time is over, and says it tried
+    lookups = 0; upFor = TimeSpan.FromSeconds(1); var settleUpAt = DateTime.Now;
+    answer = _ => { upFor = TimeSpan.FromSeconds(1) + (DateTime.Now - settleUpAt); return null; };
+    settleSw.Restart();
+    byte settleR3 = AskName("example.com");
+    Check("vpn route settling: gives up after the settle time and says it tried", settleR3 == 4 && lookups >= 2 && settleSw.Elapsed < TimeSpan.FromSeconds(5)
+        && sg.LastRefusal.Contains("as it came up"));
+
+    // the VPN down: no retries at all
+    lookups = 0; upFor = null; answer = _ => null; settleSw.Restart();
+    AskName("example.com");
+    Check("vpn route settling: a VPN that isn't up isn't waited for here", lookups == 1 && settleSw.Elapsed < TimeSpan.FromSeconds(1));
+}
+
 // ------------------------------------------------------------------ VPN: Windscribe's tunnel service hung (stuck starting)
 {
     int? svc = WinService.StartPending; var hungStart = new DateTime(2026, 12, 19, 2, 14, 0); var tnow = hungStart;

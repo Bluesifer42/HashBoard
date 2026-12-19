@@ -45,7 +45,7 @@ public sealed class VpnService : IDisposable
         Control = new VpnController(() => host.Settings.Vpn, MakeProvider, App.ScreenCheck ? null : AppPaths.File("vpn-state.json"),
                                     () => Gate?.OpenConnections ?? 0) { Log = Log.Write };
         if (App.ScreenCheck) Control.Trace = (bind, ct) => Task.FromResult(bind != null ? ("203.0.113.9", "US (EWR)") : ("198.51.100.7", "GB (MAN)"));
-        Gate = new VpnGate((who, ct) => Control.NeedAsync(who, TimeSpan.FromSeconds(45), ct), Log.Write, Port);
+        Gate = new VpnGate((who, ct) => Control.NeedAsync(who, TimeSpan.FromSeconds(45), ct), Log.Write, Port, () => Control.UpFor);
         Jackett = new JackettWatch(Port, App.ScreenCheck ? AppPaths.File("no-jackett.json") : null);   // a screen check leaves the real Jackett alone
         Control.Changed += RaiseChanged;
         _loop = new Thread(Loop) { IsBackground = true, Name = "vpn" };
