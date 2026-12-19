@@ -211,6 +211,7 @@ public sealed class VpnService : IDisposable
     {
         var c = Control; var s = c.Settings; var st = c.Last;
         if (s.Provider == "none") return "No VPN";
+        if (st.Hung && !st.Connected) return "Stuck connecting";
         if (c.Busy.Length > 0) return c.Busy.TrimEnd('.');
         if (st.Connected) return "On" + (st.Location.Length > 0 ? " - " + st.Location : "");
         if (st.Connecting) return "Connecting" + (st.Location.Length > 0 ? " to " + st.Location : "");
@@ -255,7 +256,7 @@ public sealed class VpnService : IDisposable
         var c = Control; var st = c.Last; var r = route ?? (c.Up ? st.Route : null);
         return JsonSerializer.Serialize(new
         {
-            provider = c.Settings.Provider, on = st.Connected, connecting = st.Connecting || c.Busy.Length > 0, location = st.Location,
+            provider = c.Settings.Provider, on = st.Connected, connecting = !st.Hung && (st.Connecting || c.Busy.Length > 0), location = st.Location,
             chosen = c.Settings.Location, automatic = c.Settings.Automatic, proxy = Proxy, listening = Gate.Listening,
             address = r?.Local.ToString(), dns = r?.Dns.Select(d => d.ToString()).ToArray() ?? Array.Empty<string>(),
             data_used = st.DataUsed, data_limit = st.DataLimit, data_left = st.DataLeft,

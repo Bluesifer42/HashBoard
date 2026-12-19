@@ -169,7 +169,7 @@ public sealed class KitHost : IKitHost
             var c = _host.Vpn.Control; var st = c.Last;
             return new KitVpnStatus
             {
-                Provider = c.Settings.Provider, On = st.Connected, Connecting = st.Connecting || c.Busy.Length > 0,
+                Provider = c.Settings.Provider, On = st.Connected, Connecting = !st.Hung && (st.Connecting || c.Busy.Length > 0),
                 Location = st.Connected ? st.Location : c.Settings.Location, Automatic = c.Settings.Automatic,
                 DataLeft = st.DataLeft, Problem = c.Problem(),
             };

@@ -22,7 +22,7 @@ public partial class VpnPage : UserControl, IPage
     public void Refresh()
     {
         var v = V; var c = v.Control; var s = c.Settings; var st = c.Last;
-        bool on = st.Connected, busy = c.Busy.Length > 0 || st.Connecting;
+        bool on = st.Connected, busy = !st.Hung && (c.Busy.Length > 0 || st.Connecting);
 
         Dot.Fill = (Brush)FindResource(on ? "Accent" : busy ? "Warn" : "Border");
         StateText.Text = v.Headline();

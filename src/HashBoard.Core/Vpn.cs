@@ -140,7 +140,10 @@ public sealed class VpnController
         lock (_lock)
         {
             bool wasUp = Last.Connected;
-            changed = wasUp != st.Connected || Last.Location != st.Location || Last.Connecting != st.Connecting || Last.AppRunning != st.AppRunning;
+            changed = wasUp != st.Connected || Last.Location != st.Location || Last.Connecting != st.Connecting || Last.AppRunning != st.AppRunning
+                      || Last.Hung != st.Hung;
+            if (st.Hung && !Last.Hung) Log("vpn: Windscribe's tunnel service has hung (stuck starting): it can't connect until WireguardService.exe is ended");
+            else if (!st.Hung && Last.Hung) Log("vpn: Windscribe's tunnel service is no longer stuck");
             if (_firstRun)
             {
                 _firstRun = false;
@@ -216,7 +219,7 @@ public sealed class VpnController
             }
             if (!AutoOn && !Last.Connected)
                 return (null, s.Provider == "adapter" ? "the VPN is off (switch it on in its own app)" : "the VPN is off, and automatic is off (HashBoard's VPN page)");
-            if (_now() - start > TimeSpan.FromSeconds(3) && Busy.Length == 0 && (Last.LoggedIn == false || Last.Error.Length > 0 || s.Location.Length == 0 || !Last.Installed))
+            if (_now() - start > TimeSpan.FromSeconds(3) && Busy.Length == 0 && (Last.Hung || Last.LoggedIn == false || Last.Error.Length > 0 || s.Location.Length == 0 || !Last.Installed))
                 return (null, WhyDown());
             if (_now() >= end || ct.IsCancellationRequested) return (null, Busy.Length > 0 ? "the VPN didn't come up in time (" + Busy.TrimEnd('.') + ")" : WhyDown());
             if (Busy.Length == 0 && _now() - _lastRefresh > TimeSpan.FromSeconds(2))
@@ -386,6 +389,7 @@ public sealed class VpnController
         if (s.Provider == "adapter")
             return s.Adapter.Length == 0 ? "Say which network adapter is the VPN." : st.Connected ? "" : $"The VPN adapter (\"{s.Adapter}\") isn't up.";
         if (!st.Installed) return "Windscribe isn't installed.";
+        if (st.Hung && !st.Connected) return HungWords;
         if (Busy.Length > 0) return "";
         if (ConnectError.Length > 0 && !st.Connected) return "Windscribe couldn't connect: " + ConnectError;
         if (!st.AppRunning) return "Windscribe isn't running.";
@@ -395,6 +399,10 @@ public sealed class VpnController
         if (!st.Connected && AutoOn && s.Location.Length == 0) return "Choose a location for automatic mode.";
         return st.Connected ? "" : "The VPN is off.";
     }
+
+    public const string HungWords = "Windscribe's tunnel has hung in Windows (WireguardService.exe is stuck starting), so it can't "
+        + "connect. End WireguardService.exe in Task Manager's Details tab (it asks for admin) or restart the PC: HashBoard "
+        + "then connects again by itself.";
 
     /// <summary>The problem worth showing: under automatic, "off" or "not running" is just how it rests.</summary>
     public string Problem()

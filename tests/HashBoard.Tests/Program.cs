@@ -1664,6 +1664,46 @@ Ok.
     finally { try { File.Delete(statePath); } catch { } }
 }
 
+// ------------------------------------------------------------------ VPN: Windscribe's tunnel service hung (stuck starting)
+{
+    int? svc = WinService.StartPending; var hungStart = new DateTime(2026, 12, 19, 2, 14, 0); var tnow = hungStart;
+    var ws = new WindscribeVpn(new[] { @"C:\nowhere\windscribe-cli.exe" }, () => false, () => null, () => svc, () => tnow);
+    bool firstLook = ws.TunnelHung(); tnow = hungStart.AddSeconds(30);
+    Check("vpn hung: starting for a few seconds is normal", !firstLook && !ws.TunnelHung());
+    tnow = hungStart + WindscribeVpn.HungAfter;
+    Check("vpn hung: stuck starting for 45 s = hung", ws.TunnelHung());
+    svc = WinService.Running; tnow = tnow.AddSeconds(5);
+    Check("vpn hung: running again = not hung", !ws.TunnelHung());
+    svc = WinService.StartPending; tnow = tnow.AddSeconds(5);
+    Check("vpn hung: a new start begins the count again", !ws.TunnelHung());
+    svc = null; tnow = tnow.AddMinutes(5);
+    Check("vpn hung: no tunnel service = not hung", !ws.TunnelHung());
+    Check("vpn hung: this PC's real service can be asked without admin", WinService.State("EventLog") == WinService.Running);
+
+    var hvs = new VpnSettings { Location = "New York", LingerMinutes = 5 };
+    var hfake = new FakeVpn { Hung = true };
+    var hlog = new List<string>();
+    var hpath = Path.Combine(Path.GetTempPath(), "hb-vpnhung-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        var hc = new VpnController(() => hvs, _ => hfake, hpath, () => 0) { Log = hlog.Add };
+        hc.Refresh();
+        Check("vpn hung: says so in plain words, with what to do", hc.WhyDown() == VpnController.HungWords
+            && hc.Problem().Contains("WireguardService.exe") && hc.Problem().Contains("Task Manager"));
+        Check("vpn hung: logged once", hlog.Count(l => l.Contains("has hung")) == 1);
+        hc.Refresh();
+        Check("vpn hung: ...not again while it stays hung", hlog.Count(l => l.Contains("has hung")) == 1);
+        var sw2 = System.Diagnostics.Stopwatch.StartNew();
+        var hn = hc.NeedAsync("Archivist", TimeSpan.FromSeconds(20)).Result;
+        Check("vpn hung: a program asking for it hears why within seconds, not after its wait", hn.Route == null
+            && hn.Why == VpnController.HungWords && sw2.Elapsed < TimeSpan.FromSeconds(10));
+        hfake.Hung = false; hc.Refresh();
+        Check("vpn hung: once ended, the words go and it says so in the log", hc.WhyDown() != VpnController.HungWords
+            && hlog.Any(l => l.Contains("no longer stuck")));
+    }
+    finally { try { File.Delete(hpath); } catch { } }
+}
+
 // ------------------------------------------------------------------ Jackett's proxy setting
 {
     // Jackett's SOCKS library fails every request, without an error, when the proxy's user name or password is
@@ -1730,7 +1770,7 @@ sealed class FakeSurface : INightSurface
 /// <summary>A pretend Windscribe: connects at once, counts what it was asked.</summary>
 sealed class FakeVpn : IVpnProvider
 {
-    public bool Connected;
+    public bool Connected, Hung;
     public int Connects, Disconnects;
     public string LastLocation = "";
     public string ViaVpnIp = "203.0.113.9";
@@ -1740,9 +1780,9 @@ sealed class FakeVpn : IVpnProvider
     {
         Installed = true, AppRunning = true, LoggedIn = true, Connected = Connected, Location = Connected ? LastLocation : "",
         Route = Connected ? new VpnRoute(System.Net.IPAddress.Loopback, Array.Empty<System.Net.IPAddress>(), "FakeVpn") : null,
-        DataUsed = 1L << 30, DataLimit = 10L << 30,
+        DataUsed = 1L << 30, DataLimit = 10L << 30, Hung = Hung && !Connected,
     };
-    public (bool Ok, string Text) Connect(string location) { Connects++; LastLocation = location; Connected = true; return (true, "Connection is in progress"); }
+    public (bool Ok, string Text) Connect(string location) { Connects++; LastLocation = location; Connected = !Hung; return (true, "Connection is in progress"); }
     public (bool Ok, string Text) Disconnect() { Disconnects++; Connected = false; return (true, "Disconnected"); }
     public (bool Ok, string Text) SetFirewall(bool on) => (true, "");
     public bool StartApp() => true;

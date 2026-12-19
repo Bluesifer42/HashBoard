@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -26,6 +27,8 @@ public sealed class VpnState
     public long? DataLimit { get; set; }
     public string Protocol { get; set; } = "";
     public string Error { get; set; } = "";
+    /// <summary>Windscribe's tunnel service has been stuck starting for a while: it can't connect until it is ended.</summary>
+    public bool Hung { get; set; }
     public VpnRoute? Route { get; set; }
     public long? DataLeft => DataUsed is long u && DataLimit is long l ? Math.Max(0, l - u) : null;
 }
@@ -82,13 +85,35 @@ public sealed class WindscribeVpn : IVpnProvider
     readonly string[] _cli;
     readonly Func<bool>? _appRunning;
     readonly Func<VpnRoute?> _adapter;
+    readonly Func<int?> _tunnel;
+    readonly Func<DateTime> _now;
+    DateTime? _pendingSince;
+
+    /// <summary>Windscribe's WireGuard tunnel runs as this Windows service while it connects and is up.</summary>
+    public const string TunnelService = "WireGuardTunnel$WindscribeWireguard";
+    /// <summary>A normal connect leaves "start pending" within seconds; this long and it has hung (seen 2026-12-19:
+    /// Windscribe then can't stop it either, so every retry fails until WireguardService.exe is ended).</summary>
+    public static readonly TimeSpan HungAfter = TimeSpan.FromSeconds(45);
 
     /// <param name="cli">The program (and any arguments before the command, e.g. a test's python + script).</param>
-    public WindscribeVpn(string[]? cli = null, Func<bool>? appRunning = null, Func<VpnRoute?>? adapter = null)
+    /// <param name="tunnel">The tunnel service's state (WinService codes; null = not there); tests replace it.</param>
+    public WindscribeVpn(string[]? cli = null, Func<bool>? appRunning = null, Func<VpnRoute?>? adapter = null,
+                         Func<int?>? tunnel = null, Func<DateTime>? now = null)
     {
         _cli = cli is { Length: > 0 } ? cli : new[] { DefaultCli };
         _appRunning = appRunning;
         _adapter = adapter ?? (() => VpnAdapters.Find("windscribe"));
+        _tunnel = tunnel ?? (() => WinService.State(TunnelService));
+        _now = now ?? (() => DateTime.Now);
+    }
+
+    /// <summary>Has the tunnel service been stuck starting for HungAfter or longer?</summary>
+    public bool TunnelHung()
+    {
+        if (_tunnel() != WinService.StartPending) { _pendingSince = null; return false; }
+        var now = _now();
+        _pendingSince ??= now;
+        return now - _pendingSince.Value >= HungAfter;
     }
 
     public string Name => "windscribe";
@@ -109,6 +134,7 @@ public sealed class WindscribeVpn : IVpnProvider
         if (!st.Installed) return st;
         st.AppRunning = AppRunning();
         st.Route = _adapter();
+        st.Hung = TunnelHung();
         if (!st.AppRunning) return st;                    // never ask the command line then: it would START the app
         var (_, text) = Run(TimeSpan.FromSeconds(20), "status");
         var low = text.ToLowerInvariant();
@@ -118,6 +144,8 @@ public sealed class WindscribeVpn : IVpnProvider
             return st;
         }
         ParseStatus(text, st);
+        if (st.Hung && !st.Connected) st.Connecting = false;   // it isn't: it's stuck, and says so instead
+        else st.Hung = false;
         return st;
     }
 
@@ -369,4 +397,40 @@ public static class VpnLocations
             JsonValueKind.True => true, JsonValueKind.Number => v.GetDouble() != 0,
             JsonValueKind.String => (v.GetString() ?? "") is { Length: > 0 } s && s != "0", _ => false,
         };
+}
+
+/// <summary>A Windows service's state, asked with query rights only (any user may). null when it isn't there.</summary>
+public static class WinService
+{
+    public const int Stopped = 1, StartPending = 2, StopPending = 3, Running = 4;
+
+    public static int? State(string name)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        IntPtr scm = OpenSCManagerW(null, null, 0x0001), svc = IntPtr.Zero;   // SC_MANAGER_CONNECT
+        if (scm == IntPtr.Zero) return null;
+        try
+        {
+            svc = OpenServiceW(scm, name, 0x0004);                              // SERVICE_QUERY_STATUS
+            if (svc == IntPtr.Zero) return null;
+            return QueryServiceStatus(svc, out var st) ? (int)st.CurrentState : null;
+        }
+        finally
+        {
+            if (svc != IntPtr.Zero) CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ServiceStatus { public uint Type, CurrentState, ControlsAccepted, Win32ExitCode, SpecificExitCode, CheckPoint, WaitHint; }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr OpenSCManagerW(string? machine, string? database, uint access);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr OpenServiceW(IntPtr scm, string name, uint access);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool QueryServiceStatus(IntPtr svc, out ServiceStatus status);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool CloseServiceHandle(IntPtr h);
 }
