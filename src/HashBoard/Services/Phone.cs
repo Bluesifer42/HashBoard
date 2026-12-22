@@ -34,6 +34,7 @@ public sealed class PhoneServer : IDisposable
     {
         _host = host;
         Book = JsonFile.Load<PhoneBook>(_bookPath);
+        PairedAddresses = Book.Addresses();
     }
 
     public void Start()
@@ -67,8 +68,13 @@ public sealed class PhoneServer : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>The paired devices' tailnet addresses, as a snapshot any thread may read (the service pages' doors do).</summary>
+    public IReadOnlySet<string> PairedAddresses { get => _addresses; private set => _addresses = value; }
+    volatile IReadOnlySet<string> _addresses = new HashSet<string>();
+
     public void SaveBook()
     {
+        PairedAddresses = Book.Addresses();
         try { JsonFile.Save(_bookPath, Book); _lastBookSave = DateTime.Now; } catch (Exception ex) { Log.Write("phones save failed: " + ex.Message); }
     }
 
@@ -150,6 +156,10 @@ public sealed class PhoneServer : IDisposable
         if (!head) await stream.WriteAsync(r.Body);
     }
 
+    /// <summary>The key proved who this is, so the tailnet address it came from is that device's: it opens the service pages too.</summary>
+    bool LearnAddress(PairedPhone who, HttpRequestHead req) =>
+        Book.Learn(who, DeviceGate.DeviceAddress(req.Header("X-Forwarded-For")));
+
     // ------------------------------------------------------------ what it answers (on the UI thread)
     async Task<Reply> Route(HttpRequestHead req, byte[] body)
     {
@@ -183,8 +193,9 @@ public sealed class PhoneServer : IDisposable
                 var j = ReadJson(body);
                 var key = Pairing.TryPair(Str(j, "code"), Str(j, "name"), now, Book, out var error);
                 if (key == null) return Reply.Fail(403, error!);
-                SaveBook();
                 var phone = Book.Phones[^1];
+                LearnAddress(phone, req);
+                SaveBook();
                 _host.Notifier.Add("phone", $"A phone was paired: {phone.Name}", "It can now see your services, the jiggler and your checklist. Remove it in Settings > Phone if this wasn't you.");
                 Changed?.Invoke();
                 return Reply.Of(new { key, name = phone.Name });
@@ -195,7 +206,7 @@ public sealed class PhoneServer : IDisposable
         var who = PhonePairing.Check(Book, req.Header("Authorization"));
         if (who == null) return Reply.Fail(401, "This phone is not paired, or was removed. Pair it again from HashBoard on the PC.");
         who.LastSeen = now;
-        if (now - _lastBookSave > TimeSpan.FromMinutes(2)) SaveBook();
+        if (LearnAddress(who, req) || now - _lastBookSave > TimeSpan.FromMinutes(2)) SaveBook();
 
         switch (req.Method, req.Path)
         {
@@ -661,15 +672,19 @@ public static class Tailscale
     }
 
     /// <summary>True if tailscale serve already sends HTTPS on this port to the phone dashboard.</summary>
-    public static bool Serving(int port)
+    public static bool Serving(int port) => Target(port) == $"http://127.0.0.1:{port}";
+
+    /// <summary>Where tailscale serve sends HTTPS on this port ("http://127.0.0.1:8788"), or null if nowhere or it can't say.</summary>
+    public static string? Target(int port)
     {
         var (code, output) = Run("serve", "status", "--json");
-        return code == 0 && output.Contains($":{port}\"", StringComparison.Ordinal) && output.Contains($"127.0.0.1:{port}", StringComparison.Ordinal);
+        return code == 0 ? DeviceGate.ServeTarget(output, port) : null;
     }
 
-    public static (bool ok, string message) ServeOn(int port)
+    /// <summary>HTTPS on this port goes to the same port on this PC, or to another one (a service page's door).</summary>
+    public static (bool ok, string message) ServeOn(int port, int? to = null)
     {
-        var (code, output) = Run("serve", "--bg", $"--https={port}", $"http://127.0.0.1:{port}");
+        var (code, output) = Run("serve", "--bg", $"--https={port}", $"http://127.0.0.1:{to ?? port}");
         return (code == 0, output);
     }
 

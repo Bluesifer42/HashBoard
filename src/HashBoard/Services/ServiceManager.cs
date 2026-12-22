@@ -317,15 +317,16 @@ public sealed class ServiceManager : IDisposable
 
     /// <summary>
     /// Puts HTTPS in front of a service's page on the tailnet (tailscale serve on the same port, never Funnel), or
-    /// takes it away. The service itself must listen on 127.0.0.1. On success the Open address becomes the HTTPS one.
+    /// takes it away. Only paired devices get in (TailnetDoors). The service itself must listen on 127.0.0.1. On success the Open address becomes the HTTPS one.
     /// </summary>
     public async Task<(bool Ok, string Text)> SetTailnetHttps(ServiceRuntime rt, bool on)
     {
         int port = ServiceRules.Port(rt.Def);
         if (port <= 0) return (false, $"\"{rt.Def.Name}\" needs a health check or Open address with its port first (e.g. http://127.0.0.1:8787/health).");
+        if (on && _host.Doors.Open(port) is string noDoor) return (false, noDoor);
         var (ok, message, dns) = await Task.Run(() =>
         {
-            var r = on ? Tailscale.ServeOn(port) : Tailscale.ServeOff(port);
+            var r = on ? Tailscale.ServeOn(port, DeviceGate.DoorPort(port)) : Tailscale.ServeOff(port);
             string? name = on && r.ok ? Tailscale.DnsName(out _) : null;
             return (r.ok, r.message, name);
         });
@@ -338,7 +339,7 @@ public sealed class ServiceManager : IDisposable
             copy.OpenUrl = $"http://127.0.0.1:{port}/";
         if (Save(copy) is string err) return (false, err);
         Log.Write($"{rt.Def.Name}: HTTPS on the tailnet {(on ? "on" : "off")} (port {port})");
-        return (true, on ? $"Reachable from your devices at {(url.Length > 0 ? url : $"port {port} on this PC's tailnet name")} (your tailnet only)."
+        return (true, on ? $"Reachable from your devices at {(url.Length > 0 ? url : $"port {port} on this PC's tailnet name")} (devices paired with HashBoard only)."
                          : "No longer reachable over HTTPS on the tailnet" + (ok ? "." : $" (Tailscale said: {message})."));
     }
 

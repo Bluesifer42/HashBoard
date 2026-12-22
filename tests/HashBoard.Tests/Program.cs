@@ -1127,6 +1127,104 @@ Check("projects: access levels are read as none / track / read, and nothing else
     Check("tailnet https: the switch and the module are kept when a service is saved and read back", roundTrip.TailnetHttps && roundTrip.Module == "of");
 }
 
+// ------------------------------------------------------------------ the doors: service pages open on paired devices only
+{
+    const string phoneAt = "100.101.102.103", otherAt = "100.99.98.97";
+    var gBook = new PhoneBook { Phones = { new PairedPhone { Name = "old iPad" }, new PairedPhone { Name = "iPad" }, new PairedPhone { Name = "phone" } } };
+    Check("doors: a device's address is learnt once, and belongs to the latest pairing on that device",
+        gBook.Learn(gBook.Phones[0], phoneAt) && !gBook.Learn(gBook.Phones[0], phoneAt) && gBook.Learn(gBook.Phones[1], phoneAt)
+        && gBook.Phones[0].Addresses.Count == 0 && gBook.Addresses().SetEquals(new[] { phoneAt }) && !gBook.Learn(gBook.Phones[2], null));
+    var kept = System.Text.Json.JsonSerializer.Deserialize<PhoneBook>(System.Text.Json.JsonSerializer.Serialize(gBook, JsonFile.Options), JsonFile.Options)!;
+    var oldBook = System.Text.Json.JsonSerializer.Deserialize<PhoneBook>("{\"Phones\":[{\"Name\":\"S21\",\"KeyHash\":\"AB\"}]}", JsonFile.Options)!;
+    Check("doors: addresses are kept in phones.json, and one from before doors still loads", kept.Addresses().Contains(phoneAt) && oldBook.Phones[0].Addresses.Count == 0);
+    gBook.Phones.RemoveAt(1);
+    Check("doors: removing a device takes its access away", gBook.Addresses().Count == 0);
+    Check("doors: only a tailnet address counts, and the one Tailscale added is the one used",
+        DeviceGate.DeviceAddress(phoneAt) == phoneAt && DeviceGate.DeviceAddress($"{phoneAt}, {otherAt}") == otherAt && DeviceGate.DeviceAddress("::ffff:" + phoneAt) == phoneAt
+        && DeviceGate.DeviceAddress("192.168.1.9") == null && DeviceGate.DeviceAddress("127.0.0.1") == null && DeviceGate.DeviceAddress(null) == null && DeviceGate.DeviceAddress("x") == null);
+    Check("doors: where Tailscale sends a port is read from its own answer",
+        DeviceGate.ServeTarget("{\"Web\":{\"pc.ts.net:8788\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:28788\"}}}}}", 8788) == "http://127.0.0.1:28788"
+        && DeviceGate.ServeTarget("{\"Web\":{\"pc.ts.net:8788\":{}}}", 8788) == null && DeviceGate.ServeTarget("{}", 8788) == null && DeviceGate.ServeTarget("no", 8788) == null
+        && DeviceGate.DoorPort(8788) == 28788 && DeviceGate.DoorPort(50000) == 30000);
+    var locked = DeviceGate.LockedPage("pc.tail1.ts.net:8788", 8790);
+    Check("doors: the locked page links to the dashboard and never repeats a made-up host",
+        locked.Contains("https://pc.tail1.ts.net:8790/") && !DeviceGate.LockedPage("a\"><script>x", 8790).Contains("script>x"));
+
+    // A pretend service: keeps connections open unless told to close, and echoes what it was sent.
+    var svc = new TcpListener(IPAddress.Loopback, 0); svc.Start();
+    int svcPort = ((IPEndPoint)svc.LocalEndpoint).Port, svcHits = 0;
+    var big = new byte[3_000_000]; new Random(7).NextBytes(big);
+    _ = Task.Run(async () =>
+    {
+        while (true)
+        {
+            TcpClient c;
+            try { c = await svc.AcceptTcpClientAsync(); } catch { return; }
+            _ = Task.Run(async () =>
+            {
+                using var _ = c; var s = c.GetStream(); Interlocked.Increment(ref svcHits);
+                try
+                {
+                    var bytes = new List<byte>(); var one = new byte[1];
+                    while (!(bytes.Count >= 4 && bytes[^1] == 10 && bytes[^2] == 13 && bytes[^3] == 10)) { if (await s.ReadAsync(one) == 0) return; bytes.Add(one[0]); }
+                    var h = RawHead.Parse(Encoding.Latin1.GetString(bytes.ToArray()))!;
+                    if (h.IsUpgrade)
+                    {
+                        await s.WriteAsync("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"u8.ToArray());
+                        var b = new byte[64]; int n = await s.ReadAsync(b); await s.WriteAsync(b.AsMemory(0, n)); return;
+                    }
+                    if (h.First.Contains("/big")) { await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 206 Partial Content\r\nContent-Range: {h.Last("Range")}\r\nContent-Length: {big.Length}\r\nConnection: keep-alive\r\n\r\n")); await s.WriteAsync(big); await Task.Delay(100); return; }
+                    int len = int.Parse(h.Last("Content-Length") ?? "0"); var body = new byte[len]; await s.ReadExactlyAsync(body);
+                    if (len > 0) await s.WriteAsync("HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray());
+                    var text = Encoding.UTF8.GetBytes($"{h.Method} conn={h.Last("Connection")} got={Encoding.UTF8.GetString(body)}");
+                    await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Length: {text.Length}\r\nConnection: keep-alive\r\n\r\n").Concat(text).ToArray());
+                }
+                catch (IOException) { }
+            });
+        }
+    });
+    var let = new HashSet<string> { phoneAt };
+    var door = new DeviceDoor(0, svcPort, r => DeviceGate.Decide(r, let.Contains), h => DeviceGate.LockedPage(h, 8790));
+    async Task<byte[]> Ask(string head, string body = "", int port = 0)
+    {
+        using var c = new TcpClient(); await c.ConnectAsync(IPAddress.Loopback, port == 0 ? door.Port : port);
+        var s = c.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(head + "\r\n\r\n" + body));
+        using var cts = new CancellationTokenSource(8000); var ms = new MemoryStream();
+        try { await s.CopyToAsync(ms, cts.Token); } catch (IOException) { }
+        return ms.ToArray();
+    }
+    string Txt(byte[] b) => Encoding.UTF8.GetString(b);
+    string From(string a) => $"\r\nHost: pc.ts.net:8788\r\nX-Forwarded-For: {a}";
+    var got = Txt(await Ask("GET / HTTP/1.1" + From(phoneAt)));
+    Check("doors: a paired device gets the page, with every header the service sent, one answer per connection",
+        got.StartsWith("HTTP/1.1 200") && got.EndsWith("GET conn=close got=") && got.Contains("Set-Cookie: a=1\r\nSet-Cookie: b=2") && got.Contains("Connection: close") && !got.Contains("keep-alive"));
+    int before = svcHits;
+    var no = Txt(await Ask("GET / HTTP/1.1" + From(otherAt)));
+    var noAddress = Txt(await Ask("GET / HTTP/1.1\r\nHost: pc.ts.net:8788"));
+    var claimed = Txt(await Ask("GET / HTTP/1.1" + From($"{phoneAt}, {otherAt}")));
+    var twice = Txt(await Ask("GET / HTTP/1.1" + From(phoneAt) + $"\r\nX-Forwarded-For: {otherAt}"));
+    Check("doors: an unpaired device, one with no address and one claiming a paired address get the locked page; the service never hears of it",
+        new[] { no, noAddress, claimed, twice }.All(r => r.StartsWith("HTTP/1.1 403") && r.Contains("isn't paired")) && svcHits == before);
+    var post = Txt(await Ask("POST /add HTTP/1.1" + From(phoneAt) + "\r\nOrigin: https://pc.ts.net:8788\r\nContent-Length: 5", "hello"));
+    Check("doors: what a paired device sends arrives whole (also when the service says 100 Continue first)", post.Contains("100 Continue") && post.EndsWith("POST conn=close got=hello"));
+    before = svcHits;
+    var evil = Txt(await Ask("POST /add HTTP/1.1" + From(phoneAt) + "\r\nOrigin: https://evil.example\r\nContent-Length: 0"));
+    var nul = Txt(await Ask("POST /add HTTP/1.1" + From(phoneAt) + "\r\nOrigin: null\r\nContent-Length: 0"));
+    var sock = Txt(await Ask("GET /ws HTTP/1.1" + From(phoneAt) + "\r\nOrigin: https://evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket"));
+    Check("doors: another website open on a paired device can't change anything through it", new[] { evil, nul, sock }.All(r => r.StartsWith("HTTP/1.1 403")) && svcHits == before);
+    var video = await Ask("GET /big HTTP/1.1" + From(phoneAt) + "\r\nRange: bytes=0-");
+    Check("doors: a video part comes through byte for byte", Txt(video[..40]).StartsWith("HTTP/1.1 206") && video.AsSpan()[^big.Length..].SequenceEqual(big));
+    var ws = Txt(await Ask("GET /ws HTTP/1.1" + From(phoneAt) + "\r\nConnection: Upgrade\r\nUpgrade: websocket", "ping"));
+    Check("doors: a live connection (WebSocket) works both ways", ws.StartsWith("HTTP/1.1 101") && ws.Contains("Connection: Upgrade") && ws.EndsWith("ping"));
+    var sixty = await Task.WhenAll(Enumerable.Range(0, 60).Select(i => Ask("GET / HTTP/1.1" + From(i % 2 == 0 ? phoneAt : otherAt))));
+    Check("doors: 60 at once are each judged on their own", sixty.Select((r, i) => Txt(r).StartsWith(i % 2 == 0 ? "HTTP/1.1 200" : "HTTP/1.1 403")).All(x => x));
+    let.Clear();
+    Check("doors: a device removed in HashBoard is shut out at its next request", Txt(await Ask("GET / HTTP/1.1" + From(phoneAt))).StartsWith("HTTP/1.1 403"));
+    let.Add(phoneAt); svc.Stop();
+    Check("doors: a stopped service says so", Txt(await Ask("GET / HTTP/1.1" + From(phoneAt))).Contains("This service isn't running"));
+    door.Dispose();
+}
+
 // ------------------------------------------------------------------ the built-in agent's connection to Claude (a pretend service; no credits)
 {
     var b1 = JsonNode.Parse(ClaudeClient.Body("claude-opus-5-5", "low", "Be brief.", "What changed?", 2000))!;

@@ -28,6 +28,8 @@ public sealed class AppHost : IDisposable
     public ProjectService Projects { get; }
     public SessionHub Sessions { get; }
     public PhoneServer Phone { get; }
+    /// <summary>Only paired devices reach the service pages shared on the tailnet.</summary>
+    public TailnetDoors Doors { get; }
     public ScreenAsks ScreenAsks { get; } = new();
     public VoiceService Voice { get; }
     public ModuleService Modules { get; }
@@ -55,6 +57,7 @@ public sealed class AppHost : IDisposable
         Projects = new ProjectService(this);
         Sessions = new SessionHub(this);
         Phone = new PhoneServer(this);
+        Doors = new TailnetDoors(this);
         Voice = new VoiceService(this);
         Guard = new BusyGuardService(this);
         Jiggle = new JiggleService(Application.Current.Dispatcher);
@@ -107,6 +110,7 @@ public sealed class AppHost : IDisposable
         Guard.Start();
         Sessions.Start();
         Phone.Start();
+        if (withTray) Doors.Start();
         Voice.Start();
         _pipe =new PipeServer(req => Application.Current.Dispatcher.InvokeAsync(() => HandleAsync(req)).Task.Unwrap());
         _pipe.Start();
@@ -242,7 +246,7 @@ public sealed class AppHost : IDisposable
           hb service logs NAME [--lines 50] [--search TEXT]
           hb service set NAME [--autostart on|off] [--restart on|off] [--max-restarts N] [--stop-wait N]
                               [--health URL] [--open URL] [--group G]      (applies without restarting anything)
-          hb service set NAME --https on|off   its page over HTTPS on your tailnet (on needs --owner-approved)
+          hb service set NAME --https on|off   its page over HTTPS on your tailnet, for paired devices (on needs --owner-approved)
           hb service set NAME --progress URL|off   a page on this PC where it says what it is doing, as
                               {"tasks":[{"name":"...","done":0.42,"detail":"...","state":"running|done|failed"}]};
                               shown on the phone under Running now while the service runs
@@ -1610,6 +1614,7 @@ public sealed class AppHost : IDisposable
         Scheduler.Stop();
         Services.Dispose();
         Sessions.Dispose();
+        Doors.Dispose();
         Phone.Dispose();
         Voice.Dispose();
         Guard.Dispose();

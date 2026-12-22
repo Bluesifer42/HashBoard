@@ -16,6 +16,7 @@ public static class AppPaths
 
     /// <summary>True when a test run or HASHBOARD_DATA chose the folder. Such copies get their own pipe and lock.</summary>
     static bool _overridden;
+    public static bool IsRealCopy => !_overridden;
 
     /// <summary>Pick the data folder (a test run passes its own so it never touches the real one).</summary>
     public static void Use(string? overrideDir, bool create = true)

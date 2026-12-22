@@ -408,8 +408,8 @@ public partial class ServicesPage : UserControl, IPage
         {
             int port = ServiceRules.Port(d);
             if (port <= 0) { Fail("For HTTPS on your tailnet, give it a health check or Open address with its port (e.g. http://127.0.0.1:8787/health)."); return; }
-            if (!Ui.Confirm($"Let your phones open \"{d.Name}\" over HTTPS on your tailnet?\n\nThis runs:  tailscale serve --bg --https={port} http://127.0.0.1:{port}\n\n"
-                    + "Only devices signed in to your Tailscale account can reach it; never the open internet. The service must listen on 127.0.0.1."))
+            if (!Ui.Confirm($"Let your phones open \"{d.Name}\" over HTTPS on your tailnet?\n\nThis runs:  tailscale serve --bg --https={port} http://127.0.0.1:{DeviceGate.DoorPort(port)}\n\n"
+                    + "Only devices on your Tailscale network that are paired with HashBoard can open it; never the open internet. It opens there while HashBoard is running. The service must listen on 127.0.0.1."))
                 return;
         }
         var error = Manager.Save(d);

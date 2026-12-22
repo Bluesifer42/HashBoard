@@ -24,12 +24,29 @@ public sealed class PairedPhone
     public string KeyHash { get; set; } = "";
     public DateTime Paired { get; set; } = DateTime.Now;
     public DateTime? LastSeen { get; set; }
+    /// <summary>The device's own tailnet addresses, learnt when it uses its key. They open the service pages (DeviceGate).</summary>
+    public List<string> Addresses { get; set; } = new();
 }
 
 /// <summary>Paired phones (phones.json). Not part of the backup: on a new PC, phones are paired again.</summary>
 public sealed class PhoneBook
 {
     public List<PairedPhone> Phones { get; set; } = new();
+
+    public HashSet<string> Addresses() => Phones.SelectMany(p => p.Addresses).ToHashSet();
+
+    /// <summary>
+    /// Notes the address a device used its key from. An address belongs to one paired device only, the latest to use it,
+    /// so removing a device takes its access away even if it was paired twice. True if anything changed.
+    /// </summary>
+    public bool Learn(PairedPhone phone, string? address)
+    {
+        if (address == null || phone.Addresses.Contains(address)) return false;
+        foreach (var p in Phones) p.Addresses.Remove(address);
+        phone.Addresses.Add(address);
+        if (phone.Addresses.Count > 4) phone.Addresses.RemoveAt(0);
+        return true;
+    }
 }
 
 /// <summary>

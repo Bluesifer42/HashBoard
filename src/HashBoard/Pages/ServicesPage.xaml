@@ -162,7 +162,7 @@
                             <TextBlock Text="times in ten minutes" VerticalAlignment="Center"/>
                         </StackPanel>
                         <CheckBox x:Name="SwLock" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Ask before starting (you are asked here; an agent has to get your OK)"/>
-                        <CheckBox x:Name="SwTailnet" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Open its page from your phones over HTTPS (your tailnet only)"/>
+                        <CheckBox x:Name="SwTailnet" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="Open its page from your paired phones and tablets (HTTPS, your tailnet only)"/>
                         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="Tailscale puts HTTPS in front of it on the same port, so phones can install it as an app. The service itself must listen on 127.0.0.1 only. Never the open internet."/>
 
