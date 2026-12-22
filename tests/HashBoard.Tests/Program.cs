@@ -379,6 +379,15 @@ Check("...markers drawn bright over the dim map; the strike left an X", land.Map
 Check("...the moving marker left a trail of dots behind it", land.MapBases.Any(b => b.Contains('·')));
 Check("...text was written onto the map", land.MapBases[^1].StartsWith("HI"));
 
+// ":map tall": the map goes to the portrait screen and the console to the landscape one.
+var tallDual = NightScript.Parse(":map tall\n" + dualText, "tall");
+Check("two-screen script: ':map tall' is read; maps are wide by default", tallDual.MapOnTall && !dual.MapOnTall);
+var tl = new FakeSurface { IsPrimary = true, AspectValue = 1.78 }; var tp = new FakeSurface { AspectValue = 0.56 };
+director = new NightDirector(new[] { tallDual }, new INightSurface[] { tl, tp }, new Random(3));
+director.Start(clock);
+Run(director, 1);
+Check("...its map plays on the portrait screen, the console on the landscape one", tp.MapEntered && !tl.MapEntered && tl.History.Contains("[SYS] console sees it"));
+
 // Two-screen story straight after another: the next one gets BOTH screens, never its map beside an unrelated story.
 var dual2 = NightScript.Parse(dualText.Replace("<SYSTEM> launch", "<SYSTEM> second launch"), "show2");
 var lone = NightScript.Parse("<SYSTEM> a single story\n[PAUSE 1]\n", "single");

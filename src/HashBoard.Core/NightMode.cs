@@ -44,6 +44,8 @@ public sealed class NightScript
 
     public string Name { get; init; } = "";
     public bool Dual { get; private set; }
+    /// <summary>Two-screen scripts: ":map tall" puts the map on the taller (portrait) screen of the pair instead of the wider one.</summary>
+    public bool MapOnTall { get; private set; }
     /// <summary>Two-screen scripts: one list of steps per track, in the order written.</summary>
     public List<KeyValuePair<string, List<NightStep>>> Tracks { get; } = new();
     /// <summary>Single-screen scripts: the steps. Empty for a two-screen script.</summary>
@@ -56,14 +58,15 @@ public sealed class NightScript
     /// <summary>
     /// Reads the script format (see scripts/AI-PROMPT.md in Wiggler Jiggler): # comments, :persona NAME speed,
     /// &lt;SPEAKER&gt; or &lt;SPEAKER:speed&gt; lines, [PAUSE s], [BAR w s label], [SCAN w s label], "&gt; typed by the user",
-    /// and for two-screen scripts :dual, :track NAME, [SIGNAL x] / [WAIT x] and the [MAP] commands.
+    /// and for two-screen scripts :dual, :track NAME, :map tall|wide (which screen of the pair shows the map; wide
+    /// by default), [SIGNAL x] / [WAIT x] and the [MAP] commands.
     /// </summary>
     public static NightScript Parse(string text, string name)
     {
         var personas = new Dictionary<string, string>(StringComparer.Ordinal);
         var steps = new List<NightStep>();
         var tracks = new List<KeyValuePair<string, List<NightStep>>> { new("MAIN", steps) };
-        bool isDual = false;
+        bool isDual = false, mapOnTall = false;
         List<string>? mapLines = null;
 
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
@@ -84,6 +87,7 @@ public sealed class NightScript
 
             if (line.Equals(":dual", StringComparison.OrdinalIgnoreCase)) { isDual = true; continue; }
             Match m;
+            if ((m = Regex.Match(line, @"^:map\s+(tall|wide)\s*$", Rx)).Success) { mapOnTall = m.Groups[1].Value.Equals("tall", StringComparison.OrdinalIgnoreCase); continue; }
             if ((m = Regex.Match(line, @"^:track\s+(\w+)\s*$", Rx)).Success)
             {
                 isDual = true;
@@ -165,7 +169,7 @@ public sealed class NightScript
                 steps.Add(new NightStep { Type = NightStepType.Line, Speaker = UserSpeaker, Text = m.Groups[1].Value, Speed = "fast" });
         }
 
-        var script = new NightScript { Name = name };
+        var script = new NightScript { Name = name, MapOnTall = mapOnTall };
         foreach (var t in tracks)
         {
             if (t.Key == "MAIN" && isDual && t.Value.Count == 0) continue;
@@ -391,7 +395,8 @@ public sealed class NightDirector
         lane.PauseUntil = now.AddSeconds(1.5);
     }
 
-    /// <summary>Takes over a second screen for a two-screen script. The MAP track goes to the more landscape of the pair.</summary>
+    /// <summary>Takes over a second screen for a two-screen script. The MAP track goes to the wider screen of the pair,
+    /// or the taller one if the script says ":map tall".</summary>
     bool StartShow(NightScript script, Lane director, DateTime now)
     {
         var partners = _lanes.Where(l => !ReferenceEquals(l, director) && l.Show == null).ToList();
@@ -399,6 +404,7 @@ public sealed class NightDirector
         bool dirLandscape = director.Surface.Aspect >= 1;
         var partner = partners.OrderBy(p => (p.Surface.Aspect >= 1) != dirLandscape ? 0 : 1).First();
         var pair = new[] { director, partner }.OrderByDescending(l => l.Surface.Aspect).ToList();
+        if (script.MapOnTall) pair.Reverse();
         var names = script.Tracks.Select(t => t.Key).ToList();
         string mapTrack = names.Contains("MAP") ? "MAP" : names[0];
         string otherTrack = names.First(n => n != mapTrack);
