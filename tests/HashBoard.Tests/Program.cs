@@ -379,12 +379,31 @@ Check("...markers drawn bright over the dim map; the strike left an X", land.Map
 Check("...the moving marker left a trail of dots behind it", land.MapBases.Any(b => b.Contains('·')));
 Check("...text was written onto the map", land.MapBases[^1].StartsWith("HI"));
 
+// Two-screen story straight after another: the next one gets BOTH screens, never its map beside an unrelated story.
+var dual2 = NightScript.Parse(dualText.Replace("<SYSTEM> launch", "<SYSTEM> second launch"), "show2");
+var lone = NightScript.Parse("<SYSTEM> a single story\n[PAUSE 1]\n", "single");
+var pl = new FakeSurface { IsPrimary = true, AspectValue = 1.78 }; var pp = new FakeSurface { AspectValue = 0.56 };
+director = new NightDirector(new[] { dual, dual2, lone }, new INightSurface[] { pl, pp }, new Random(4));
+director.Start(clock);
+bool split = false; int backToBack = 0; string? lastPair = null; int guard = 0;
+while (director.StoriesFinished < 12 && guard++ < 2_000_000)
+{
+    director.Step(clock = clock.AddMilliseconds(25));
+    string? onL = director.Playing(pl), onP = director.Playing(pp);
+    bool aDual = onL is "show" or "show2", bDual = onP is "show" or "show2";
+    if ((aDual || bDual) && onL != onP) split = true;
+    if (aDual && onL == onP && onL != lastPair) { if (lastPair != null) backToBack++; lastPair = onL; }
+    if (!aDual && !bDual) lastPair = null;
+}
+Check("two screens: a two-screen story never plays beside an unrelated one, even straight after another", director.StoriesFinished >= 12 && !split);
+Check("...and two-screen stories did follow each other back to back in that run", backToBack >= 1);
+
 // Several screens, many scripts: no two screens ever play the same one.
 var many = Enumerable.Range(0, 6).Select(i => NightScript.Parse($"<SYSTEM> story {i}\n[PAUSE 1]\n", "s" + i)).ToList();
 var screens = new[] { new FakeSurface { IsPrimary = true }, new FakeSurface(), new FakeSurface() };
 director = new NightDirector(many, screens, new Random(11));
 director.Start(clock);
-bool clash = false; int guard = 0;
+bool clash = false; guard = 0;
 while (director.StoriesFinished < 40 && guard++ < 400000)
 {
     director.Step(clock = clock.AddMilliseconds(25));

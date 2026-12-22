@@ -595,14 +595,19 @@ public sealed class NightDirector
         if (lane.Show is { } show)
         {
             lane.TrackDone = true;
-            if (show.EndAt == null && show.Lanes.All(l => l.TrackDone)) show.EndAt = now.AddSeconds(10);
+            // A partner that has moved on to something else counts as done, so this screen can never wait forever.
+            if (show.EndAt == null && show.Lanes.All(l => l.TrackDone || !ReferenceEquals(l.Show, show))) show.EndAt = now.AddSeconds(10);
             if (show.EndAt is DateTime end && now >= end)
             {
                 _lastDual = show.Script.Name;
                 StoriesFinished++;
-                foreach (var l in show.Lanes) { l.Show = null; l.TrackDone = false; Reset(l); }
-                foreach (var l in show.Lanes)
+                var mine = show.Lanes.Where(l => ReferenceEquals(l.Show, show)).ToList();
+                foreach (var l in mine) { l.Show = null; l.TrackDone = false; Reset(l); }
+                foreach (var l in mine)
                 {
+                    // The first screen may have started another two-screen story that took this one as its
+                    // partner: leave it playing that half, never a single story over the top of it.
+                    if (l.Show != null) continue;
                     StartNextStory(l, null, now);
                     if (l.Show == null) l.PauseUntil = now.AddSeconds(Between(3, 6));
                 }

@@ -153,21 +153,30 @@ public sealed class NightOverlay : Window, INightSurface
     }
 
     /// <summary>
-    /// The map view: two stacked monospace layers scaled to fill the screen, and nothing else - no text
-    /// underneath, so the map is sized once and never shrinks while the story plays.
+    /// The map view: two stacked monospace layers, and nothing else - no text underneath, so the map is sized
+    /// once and never shrinks while the story plays. Maps use a smaller font than the story text (14 px on a
+    /// screen 1080 tall, where the text is 18) so they can hold more detail: a map that fits is drawn at that
+    /// size, centred, and never blown up; a bigger one is shrunk to fit.
     /// </summary>
     public void EnterMap()
     {
         if (_mapBase != null) return;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;       // so the map gets a real height to fit
-        TextBlock Layer(string hex) => new() { FontFamily = Mono, FontSize = 16, TextWrapping = TextWrapping.NoWrap, Foreground = Paint(hex) };
+        double shortSide = Math.Min(ActualWidth, ActualHeight);
+        double mapFont = shortSide > 0 ? Math.Clamp(Math.Round(shortSide / 77.0), 9, 20) : 14;
+        TextBlock Layer(string hex) => new() { FontFamily = Mono, FontSize = mapFont, TextWrapping = TextWrapping.NoWrap, Foreground = Paint(hex) };
         _mapBase = Layer("#2f9e4f");
         _mapOver = Layer("#c8ffd4");
         var layers = new Grid();
         layers.Children.Add(_mapBase);
         layers.Children.Add(_mapOver);
         _dialog.Children.Clear();
-        _scroll.Content = new Viewbox { Stretch = Stretch.Uniform, Child = layers };
+        _scroll.Content = new Viewbox
+        {
+            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = layers,
+        };
     }
 
     public void SetMap(string baseText, string overText)
