@@ -329,17 +329,19 @@ public sealed class PhoneServer : IDisposable
         var (s, screens, n, ask, _) = Pick(j);
         if (n >= 0 && n != want) return Reply.Fail(400, "That screen isn't there any more. Refresh the picture.");
         var (x, y) = Native.ScreenControl.Point(s, fx, fy);
-        await Task.Run(() => Native.ScreenControl.Click(x, y));
-        Log.Write($"phone: {who.Name} clicked at {x},{y}{(ask != null ? " for ask " + ask.Id[..8] : "")}");
+        bool right = Str(j, "button") == "right";
+        await Task.Run(() => Native.ScreenControl.Click(x, y, right));
+        Log.Write($"phone: {who.Name} {(right ? "right-clicked" : "clicked")} at {x},{y}{(ask != null ? " for ask " + ask.Id[..8] : "")}");
         string done = "";
-        if (ask != null && ask.Open)
+        // a right-click only opens a menu; the agent's one press is still to come
+        if (ask != null && ask.Open && !right)
         {
             _host.ScreenAsks.MarkClicked(ask, "phone " + who.Name);
             done = " Done: " + ask.Text;
         }
         string blocked = snap.Running && !string.IsNullOrEmpty(snap.BlockedBy)
             ? $" If nothing happened: {snap.BlockedBy} runs as administrator, and Windows doesn't let HashBoard click on it." : "";
-        return Reply.Of(new { ok = true, message = "Clicked." + done + blocked, done = done.Length > 0 });
+        return Reply.Of(new { ok = true, message = (right ? "Right-clicked." : "Clicked.") + done + blocked, done = done.Length > 0 });
     }
 
     async Task<Reply> ScreenType(JsonElement j, PairedPhone who)

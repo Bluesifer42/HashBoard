@@ -200,6 +200,7 @@ input.wide { width:100%; }
   <div id="screenConfirm">
     <div class="grow muted">Click at the red circle?</div>
     <button id="screenNo">Cancel</button>
+    <button id="screenRight">Right-click</button>
     <button class="primary" id="screenYes">Click</button>
   </div>
 </div>
@@ -495,20 +496,22 @@ $("screenImg").addEventListener("click", e => {
   screenMark();
 });
 $("screenNo").addEventListener("click", () => { scr.tap = null; screenMark(); });
-$("screenYes").addEventListener("click", async () => {
+async function screenClick(button) {
   if (!scr.tap) return;
-  const t = scr.tap; $("screenYes").disabled = true;
+  const t = scr.tap; $("screenYes").disabled = $("screenRight").disabled = true;
   let done = false;
   try {
-    const r = await api("/api/click", { screen: scr.screen, x: t.x, y: t.y, ask: scr.todo ? scr.todo.id : "" });
+    const r = await api("/api/click", { screen: scr.screen, x: t.x, y: t.y, button, ask: scr.todo ? scr.todo.id : "" });
     toast(r.message); done = !!r.done;
   }
   catch (e) { toast(e.message, true); }
-  finally { $("screenYes").disabled = false; scr.tap = null; screenMark(); }
+  finally { $("screenYes").disabled = $("screenRight").disabled = false; scr.tap = null; screenMark(); }
   // An agent's request is done once you click; keep watching the same window to see it worked.
   if (done) { $("screenFor").textContent = "Done: " + scr.todo.text + " (Close when you've seen it worked)"; refresh(); }
   setTimeout(screenLoad, 900);
-});
+}
+$("screenYes").addEventListener("click", () => screenClick("left"));
+$("screenRight").addEventListener("click", () => screenClick("right"));
 
 $("pairBtn").addEventListener("click", async () => {
   const code = location.hash.replace("#", "").trim();

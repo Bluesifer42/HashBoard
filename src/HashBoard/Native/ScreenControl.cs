@@ -4,13 +4,14 @@ using System.Runtime.InteropServices;
 namespace HashBoard.Native;
 
 /// <summary>
-/// The phone's "see the screen and tap" view: a picture of one screen, and a left click at a spot on it.
+/// The phone's "see the screen and tap" view: a picture of one screen, and a left or right click at a spot on it.
 /// The click is injected like the jiggler's nudges, so the jiggler's real-input watch ignores it. Windows' own
 /// secure screens (the lock screen, Windows Hello, admin prompts) can't be seen or clicked by any normal program.
 /// </summary>
 internal static class ScreenControl
 {
     const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004,
+               MOUSEEVENTF_RIGHTDOWN = 0x0008, MOUSEEVENTF_RIGHTUP = 0x0010,
                MOUSEEVENTF_ABSOLUTE = 0x8000, MOUSEEVENTF_VIRTUALDESK = 0x4000;
     const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
 
@@ -158,8 +159,8 @@ internal static class ScreenControl
     public static (int X, int Y) Point(ScreenInfo s, double fx, double fy) =>
         (s.X + (int)Math.Round(Math.Clamp(fx, 0, 1) * (s.W - 1)), s.Y + (int)Math.Round(Math.Clamp(fy, 0, 1) * (s.H - 1)));
 
-    /// <summary>Moves the pointer there and clicks the left button once.</summary>
-    public static void Click(int x, int y)
+    /// <summary>Moves the pointer there and clicks the left button once (the right one with <paramref name="right"/>).</summary>
+    public static void Click(int x, int y, bool right = false)
     {
         int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
         int vw = Math.Max(2, GetSystemMetrics(SM_CXVIRTUALSCREEN)), vh = Math.Max(2, GetSystemMetrics(SM_CYVIRTUALSCREEN));
@@ -167,8 +168,8 @@ internal static class ScreenControl
         const uint at = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
         mouse_event(at | MOUSEEVENTF_MOVE, nx, ny, 0, IntPtr.Zero);
         Thread.Sleep(40);
-        mouse_event(at | MOUSEEVENTF_LEFTDOWN, nx, ny, 0, IntPtr.Zero);
+        mouse_event(at | (right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN), nx, ny, 0, IntPtr.Zero);
         Thread.Sleep(40);
-        mouse_event(at | MOUSEEVENTF_LEFTUP, nx, ny, 0, IntPtr.Zero);
+        mouse_event(at | (right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP), nx, ny, 0, IntPtr.Zero);
     }
 }
