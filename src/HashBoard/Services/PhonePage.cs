@@ -222,8 +222,8 @@ function toast(text, bad) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 4000);
 }
 
-async function api(path, body) {
-  const res = await fetch(path, { method: body ? "POST" : "GET", cache: "no-store",
+async function api(path, body, signal) {
+  const res = await fetch(path, { method: body ? "POST" : "GET", cache: "no-store", signal,
     headers: Object.assign({ "Content-Type": "application/json" }, key ? { "Authorization": "Bearer " + key } : {}),
     body: body ? JSON.stringify(body) : undefined });
   let data = {}; try { data = await res.json(); } catch (e) {}
@@ -412,28 +412,42 @@ $("jigStop").addEventListener("click", () => { if (confirm("Stop keeping the PC 
 $("jigNight").addEventListener("click", () => jiggle({ action: "mode", mode: state && state.jiggler.night ? "normal" : "night" }));
 
 // ---- see the screen and tap: a picture of the PC's screen; tap a spot, check the red circle, press Click
-const scr = { open: false, screen: 0, zoom: 1, tap: null, timer: null, busy: false, todo: null };
+// screen: the one you chose; shown: the one in the picture (they differ while a new one is on its way);
+// load: the request for a picture that is under way.
+const scr = { open: false, screen: 0, shown: null, zoom: 1, tap: null, timer: null, load: null, todo: null };
 const seenAsks = new Set();
 async function askDismiss(t) {
   try { const r = await api("/api/ask-dismiss", { ask: t.id }); toast(r.message); } catch (e) { toast(e.message, true); }
   refresh();
 }
-async function screenLoad() {
-  if (!scr.open || scr.busy) return;
-  scr.busy = true;
+// now: you asked for it (another screen, Refresh), so it replaces a picture that is still on its way. Without it, one
+// request at a time. An answer that was replaced is dropped, so it can't put back the screen you just left.
+async function screenLoad(now) {
+  if (!scr.open || (scr.load && now !== true)) return;
+  if (scr.load) scr.load.abort();
+  const load = scr.load = new AbortController();
+  const slow = setTimeout(() => load.abort(), 15000);   // a request lost on a bad signal mustn't hold up the next one
   try {
-    const r = await api("/api/screen", { screen: scr.screen, ask: scr.todo ? scr.todo.id : "" });
-    scr.screen = r.screen;
-    $("screenImg").src = r.img;
-    const pick = $("screenPick"); pick.textContent = "";
-    for (const x of r.screens) { const o = el("option", null, x.name); o.value = x.index; if (x.index === r.screen) o.selected = true; pick.append(o); }
+    const r = await api("/api/screen", { screen: scr.screen, ask: scr.todo ? scr.todo.id : "" }, load.signal);
+    if (scr.load !== load) return;
+    scr.screen = scr.shown = r.screen;
+    $("screenImg").src = r.img; $("screenImg").style.opacity = "";
+    // The list is only touched when it has changed: rebuilding it while it is open on the phone loses your choice.
+    const pick = $("screenPick"), names = JSON.stringify(r.screens);
+    if (pick.dataset.names !== names) {
+      pick.textContent = ""; pick.dataset.names = names;
+      for (const x of r.screens) { const o = el("option", null, x.name); o.value = x.index; pick.append(o); }
+    }
+    if (pick.value !== String(r.screen)) pick.value = String(r.screen);
     pick.classList.toggle("hidden", r.screens.length < 2 || r.window);
     $("screenNight").classList.toggle("hidden", !r.night);
     $("screenInfo").textContent = (r.blocked ? r.blocked + " (administrator) is in front; Windows won't let HashBoard click on it. " : "")
       + (r.night ? "Night mode is covering the screen: press Night mode off first. " : "")
       + (r.note ? r.note + " " : "") + "Picture from " + r.at + ". Tap where to click.";
-  } catch (e) { $("screenInfo").textContent = e.message; }
-  finally { scr.busy = false; }
+  } catch (e) {
+    if (scr.load === load) $("screenInfo").textContent = load.signal.aborted ? "The PC was too slow to answer. Trying again..." : e.message;
+  }
+  finally { clearTimeout(slow); if (scr.load === load) scr.load = null; }
 }
 function screenMark() {
   const m = $("screenMark");
@@ -449,10 +463,10 @@ function screenShow(todo) {
   scr.todo = todo || null;
   $("screenFor").textContent = todo ? "For: " + todo.text : "";
   $("screenFor").style.display = todo ? "block" : "none";
-  scr.open = true; scr.tap = null; screenMark();
+  scr.open = true; scr.shown = null; scr.tap = null; screenMark();
   $("screenView").classList.remove("hidden"); document.body.style.overflow = "hidden";
   $("screenInfo").textContent = "Getting the picture...";
-  screenLoad(); screenTimer();
+  screenLoad(true); screenTimer();
 }
 $("screenOpen").addEventListener("click", () => screenShow(null));
 function typeClear() { $("typeText").value = ""; $("typeText").type = "password"; $("typeShow").textContent = "Show"; $("typeWipe").checked = false; }
@@ -480,18 +494,23 @@ $("screenNight").addEventListener("click", async () => {
 function screenHide() {
   typeClear(); $("screenType").classList.remove("on");
   scr.open = false; scr.tap = null; scr.todo = null; clearInterval(scr.timer);
+  if (scr.load) { const l = scr.load; scr.load = null; l.abort(); }
   $("screenView").classList.add("hidden"); document.body.style.overflow = ""; $("screenImg").removeAttribute("src");
 }
 $("screenClose").addEventListener("click", () => { screenHide(); refresh(); });
-$("screenRefresh").addEventListener("click", () => { scr.tap = null; screenMark(); screenLoad(); });
-$("screenPick").addEventListener("change", e => { scr.screen = +e.target.value; scr.tap = null; screenMark(); screenLoad(); });
+$("screenRefresh").addEventListener("click", () => { scr.tap = null; screenMark(); screenLoad(true); });
+$("screenPick").addEventListener("change", e => {
+  scr.screen = +e.target.value; scr.tap = null; screenMark();
+  $("screenImg").style.opacity = ".35"; $("screenInfo").textContent = "Switching to " + e.target.selectedOptions[0].textContent + "...";
+  screenLoad(true); screenTimer();
+});
 $("screenZoom").addEventListener("click", () => {
   scr.zoom = scr.zoom === 1 ? 2 : scr.zoom === 2 ? 3 : 1;
   $("screenBox").style.width = (scr.zoom * 100) + "%";
   $("screenZoom").textContent = scr.zoom === 3 ? "Fit" : "Zoom " + (scr.zoom + 1) + "x";
 });
 $("screenImg").addEventListener("click", e => {
-  const img = $("screenImg"); if (!img.clientWidth) return;
+  const img = $("screenImg"); if (!img.clientWidth || scr.shown !== scr.screen) return;   // still the picture of the other screen
   scr.tap = { x: e.offsetX / img.clientWidth, y: e.offsetY / img.clientHeight };
   screenMark();
 });

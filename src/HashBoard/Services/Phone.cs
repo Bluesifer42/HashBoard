@@ -280,6 +280,7 @@ public sealed class PhoneServer : IDisposable
     {
         var screens = Native.ScreenControl.Screens();
         var ask = Str(j, "ask") is string aid ? _host.ScreenAsks.Find(aid) : null;
+        string note = "";
         if (ask != null && ask.Window.Length > 0)
         {
             if (Native.ScreenControl.FindWindow(ask.Window) is { } w)
@@ -287,11 +288,11 @@ public sealed class PhoneServer : IDisposable
                 Native.ScreenControl.BringToFront(w.Handle);
                 if (Native.ScreenControl.WindowArea(w.Handle) is { } area) return (area, screens, -1, ask, "");
             }
-            else return (screens[0], screens, 0, ask, $"The window \"{ask.Window}\" isn't open, so this is the main screen.");
+            else note = $"The window \"{ask.Window}\" isn't open, so this is the whole screen.";
         }
         int n = Num(j, "screen", 0);
         if (n < 0 || n >= screens.Count) n = 0;
-        return (screens[n], screens, n, ask, "");
+        return (screens[n], screens, n, ask, note);
     }
 
     async Task<Reply> ScreenShot(JsonElement j, PairedPhone who, DateTime now)
